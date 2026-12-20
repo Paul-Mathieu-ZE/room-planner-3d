@@ -95,6 +95,25 @@ export function loadFromLocalStorage() {
   }
 }
 
+/** Enregistre une préférence d'affichage (indépendante du plan). */
+export function savePreference(name, value) {
+  try {
+    localStorage.setItem(`room-planner-3d:pref:${name}`, JSON.stringify(value));
+  } catch {
+    // stockage indisponible : la préférence ne sera simplement pas conservée
+  }
+}
+
+/** Lit une préférence d'affichage, ou renvoie la valeur par défaut. */
+export function loadPreference(name, fallback) {
+  try {
+    const text = localStorage.getItem(`room-planner-3d:pref:${name}`);
+    return text === null ? fallback : JSON.parse(text);
+  } catch {
+    return fallback;
+  }
+}
+
 /**
  * Crée une sauvegarde automatique « anti-rebond » : plusieurs modifications
  * rapprochées ne déclenchent qu'une seule écriture.

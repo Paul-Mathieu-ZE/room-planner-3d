@@ -16,9 +16,14 @@ const HIGHLIGHT_INTENSITY = 0.45;
 /*  Outils de modélisation                                                    */
 /* -------------------------------------------------------------------------- */
 
-/** Matériau standard mat (chaque meuble a ses propres matériaux pour la surbrillance). */
-function material(color, options = {}) {
-  return new THREE.MeshStandardMaterial({ color, roughness: 0.75, metalness: 0, ...options });
+/**
+ * Matériau standard (chaque meuble a ses propres matériaux pour la surbrillance).
+ * `surface` indique le type de matière pour le rendu réaliste : 'wood', 'fabric', 'lacquer', 'metal'.
+ */
+function material(color, options = {}, surface) {
+  const mat = new THREE.MeshStandardMaterial({ color, roughness: 0.75, metalness: 0, ...options });
+  if (surface) mat.userData.surface = surface;
+  return mat;
 }
 
 /** Ajoute une boîte dont la base est posée à la hauteur y. */
@@ -59,9 +64,9 @@ function disposeObject(root) {
 /** Lit double 160 × 200 cm, tête de lit côté -Z. */
 function buildBed() {
   const g = new THREE.Group();
-  const wood = material(0x8b6a4f, { roughness: 0.6 });
-  const linen = material(0xf7f5f0, { roughness: 0.95 });
-  const duvet = material(0x7d93ad, { roughness: 0.95 });
+  const wood = material(0x8b6a4f, { roughness: 0.6 }, 'wood');
+  const linen = material(0xf7f5f0, { roughness: 0.95 }, 'fabric');
+  const duvet = material(0x7d93ad, { roughness: 0.95 }, 'fabric');
 
   for (const x of [-0.74, 0.74]) for (const z of [-0.88, 0.94]) addBox(g, wood, 0.06, 0.1, 0.06, x, 0, z);
   addBox(g, wood, 1.6, 0.2, 1.93, 0, 0.1, 0.035); // sommier
@@ -75,9 +80,9 @@ function buildBed() {
 /** Canapé 3 places 200 × 90 cm, dossier côté -Z. */
 function buildSofa() {
   const g = new THREE.Group();
-  const fabric = material(0x7f8691, { roughness: 1 });
-  const cushion = material(0x969daa, { roughness: 1 });
-  const legs = material(0x3f3f46, { roughness: 0.5 });
+  const fabric = material(0x7f8691, { roughness: 1 }, 'fabric');
+  const cushion = material(0x969daa, { roughness: 1 }, 'fabric');
+  const legs = material(0x3f3f46, { roughness: 0.5 }, 'metal');
 
   for (const x of [-0.92, 0.92])
     for (const z of [-0.37, 0.37]) addCylinder(g, legs, 0.025, 0.02, 0.08, x, 0, z);
@@ -94,8 +99,8 @@ function buildSofa() {
 /** Table de salle à manger 160 × 90 cm, hauteur 75 cm. */
 function buildTable() {
   const g = new THREE.Group();
-  const top = material(0xc19a6b, { roughness: 0.55 });
-  const legs = material(0xa47551, { roughness: 0.6 });
+  const top = material(0xc19a6b, { roughness: 0.55 }, 'wood');
+  const legs = material(0xa47551, { roughness: 0.6 }, 'wood');
 
   addBox(g, top, 1.6, 0.04, 0.9, 0, 0.71, 0);
   for (const x of [-0.7, 0.7]) for (const z of [-0.35, 0.35]) addBox(g, legs, 0.06, 0.71, 0.06, x, 0, z);
@@ -105,8 +110,8 @@ function buildTable() {
 /** Chaise 45 × 48 cm, assise à 47 cm, dossier côté -Z. */
 function buildChair() {
   const g = new THREE.Group();
-  const wood = material(0xa47551, { roughness: 0.6 });
-  const seat = material(0xc8b08f, { roughness: 0.7 });
+  const wood = material(0xa47551, { roughness: 0.6 }, 'wood');
+  const seat = material(0xc8b08f, { roughness: 0.7 }, 'wood');
 
   for (const x of [-0.19, 0.19]) addCylinder(g, wood, 0.018, 0.016, 0.43, x, 0, 0.19); // pieds avant
   for (const x of [-0.195, 0.195]) addBox(g, wood, 0.035, 0.9, 0.035, x, 0, -0.205); // pieds arrière / montants
@@ -118,10 +123,10 @@ function buildChair() {
 /** Armoire 2 portes 120 × 60 cm, hauteur 200 cm, façade côté +Z. */
 function buildWardrobe() {
   const g = new THREE.Group();
-  const body = material(0xe6dfd3, { roughness: 0.7 });
-  const doors = material(0xf1ece3, { roughness: 0.6 });
+  const body = material(0xe6dfd3, { roughness: 0.7 }, 'lacquer');
+  const doors = material(0xf1ece3, { roughness: 0.6 }, 'lacquer');
   const plinth = material(0x57534e, { roughness: 0.8 });
-  const metal = material(0x9ca3af, { roughness: 0.3, metalness: 0.7 });
+  const metal = material(0x9ca3af, { roughness: 0.3, metalness: 0.7 }, 'metal');
 
   addBox(g, plinth, 1.16, 0.05, 0.54, 0, 0, -0.02);
   addBox(g, body, 1.2, 1.95, 0.58, 0, 0.05, -0.01);
@@ -133,9 +138,9 @@ function buildWardrobe() {
 /** Bureau 120 × 60 cm avec caisson à 3 tiroirs, façade côté +Z. */
 function buildDesk() {
   const g = new THREE.Group();
-  const top = material(0xd6c4a8, { roughness: 0.55 });
-  const frame = material(0xf3f4f6, { roughness: 0.6 });
-  const metal = material(0x9ca3af, { roughness: 0.3, metalness: 0.7 });
+  const top = material(0xd6c4a8, { roughness: 0.55 }, 'wood');
+  const frame = material(0xf3f4f6, { roughness: 0.6 }, 'lacquer');
+  const metal = material(0x9ca3af, { roughness: 0.3, metalness: 0.7 }, 'metal');
 
   addBox(g, top, 1.2, 0.03, 0.6, 0, 0.72, 0); // plateau
   addBox(g, frame, 0.03, 0.72, 0.56, -0.575, 0, 0); // panneau latéral gauche
@@ -152,13 +157,17 @@ function buildDesk() {
 /** Lampadaire 40 × 40 cm, hauteur 160 cm, avec une lumière ponctuelle. */
 function buildLamp() {
   const g = new THREE.Group();
-  const metal = material(0x374151, { roughness: 0.35, metalness: 0.6 });
-  const shade = material(0xf5ead6, {
-    roughness: 0.9,
-    side: THREE.DoubleSide,
-    emissive: 0xffd9a0,
-    emissiveIntensity: 0.35,
-  });
+  const metal = material(0x374151, { roughness: 0.35, metalness: 0.6 }, 'metal');
+  const shade = material(
+    0xf5ead6,
+    {
+      roughness: 0.9,
+      side: THREE.DoubleSide,
+      emissive: 0xffd9a0,
+      emissiveIntensity: 0.35,
+    },
+    'fabric',
+  );
 
   addCylinder(g, metal, 0.16, 0.17, 0.03, 0, 0, 0); // socle
   addCylinder(g, metal, 0.012, 0.012, 1.32, 0, 0.03, 0); // tige

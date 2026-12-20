@@ -19,9 +19,9 @@ Développée en **JavaScript** avec **[Three.js](https://threejs.org/)** et **[V
 | :---: | :---: |
 | ![Vue 3D de la pièce](docs/screenshots/vue-3d.png) | ![Plan 2D coté](docs/screenshots/vue-dessus.png) |
 
-| Édition d'un meuble |
-| :---: |
-| ![Meuble sélectionné](docs/screenshots/edition.png) |
+| Édition d'un meuble | Rendu réaliste |
+| :---: | :---: |
+| ![Meuble sélectionné](docs/screenshots/edition.png) | ![Rendu réaliste](docs/screenshots/rendu-realiste.png) |
 
 ---
 
@@ -37,6 +37,13 @@ Développée en **JavaScript** avec **[Three.js](https://threejs.org/)** et **[V
 - **OrbitControls** : rotation (clic gauche), déplacement (clic droit), zoom (molette).
 - Bouton pour basculer entre la **vue 3D** (perspective) et la **vue de dessus** (plan 2D orthographique avec cotes, noms des meubles, symboles de portes et fenêtres, indicateur du nord).
 - Bouton **Recentrer** pour recadrer la vue sur la pièce.
+
+### Rendu réaliste
+Un interrupteur **Rendu réaliste** (mémorisé dans le navigateur) active :
+- des **textures procédurales** générées en code dans des `<canvas>` (aucune image à télécharger) : parquet en chêne avec joints en relief, veinage du bois, trame des tissus, enduit des murs ;
+- un **éclairage d'environnement** (`RoomEnvironment` + PMREM) pour les reflets sur le métal et les surfaces laquées ;
+- le **tone mapping** « Neutral » et des ombres plus douces ;
+- l'**occlusion ambiante** (`GTAOPass`) en vue 3D : coins, pieds de meubles et zones de contact s'assombrissent naturellement.
 
 ### Bibliothèque de meubles
 Tous les meubles sont modélisés en code à partir de formes simples (`BoxGeometry`, `CylinderGeometry`) avec des dimensions réalistes :
@@ -146,6 +153,7 @@ room-planner-3d/
 │   ├── controls.js                # Caméras 3D / plan, OrbitControls, sélection et glisser-déposer
 │   ├── ui.js                      # Panneau latéral et notifications
 │   ├── storage.js                 # localStorage, export / import JSON, validation
+│   ├── realism.js                 # Rendu réaliste : textures, environnement, occlusion ambiante
 │   └── style.css                  # Styles de l'interface
 ├── index.html
 ├── package.json
@@ -179,7 +187,7 @@ room-planner-3d/
 
 ## Technologies
 
-- [Three.js](https://threejs.org/) — rendu WebGL, `OrbitControls`, `CSS2DRenderer`
+- [Three.js](https://threejs.org/) — rendu WebGL, `OrbitControls`, `CSS2DRenderer`, `EffectComposer` + `GTAOPass`
 - [Vite](https://vite.dev/) — serveur de développement et build
 - [GitHub Actions](https://docs.github.com/actions) + [GitHub Pages](https://pages.github.com/) — déploiement continu
 

@@ -9,6 +9,7 @@ import { Room, WALLS, OPENING_TYPES, ROOM_LIMITS } from './room.js';
 import { FurnitureManager, CATALOG } from './furniture.js';
 import { CameraController, InteractionController } from './controls.js';
 import { UI } from './ui.js';
+import { RealismController } from './realism.js';
 import {
   PLAN_VERSION,
   createAutoSaver,
@@ -16,6 +17,8 @@ import {
   exportPlanToFile,
   readPlanFromFile,
   validatePlan,
+  savePreference,
+  loadPreference,
 } from './storage.js';
 
 /* -------------------------------------------------------------------------- */
@@ -113,6 +116,7 @@ scene.add(ground);
 const room = new Room(scene);
 const furniture = new FurnitureManager(scene);
 const cameras = new CameraController(renderer.domElement);
+const realism = new RealismController({ renderer, scene, ambient, sun, room });
 
 /** Plan courant, prêt à être sérialisé. */
 function buildPlan() {
@@ -159,6 +163,10 @@ const ui = new UI({
       applyViewMode();
     },
     onRecenter: () => cameras.fit(),
+    onToggleRealistic(enabled) {
+      realism.setEnabled(enabled);
+      savePreference('realistic', enabled);
+    },
     onAddOpening(type, wall) {
       const opening = room.addOpening(type, wall);
       if (!opening) {
@@ -253,6 +261,7 @@ function resize() {
   renderer.setSize(w, h);
   labelRenderer.setSize(w, h);
   cameras.resize(w, h);
+  realism.resize(w, h);
 }
 new ResizeObserver(resize).observe(viewport);
 resize();
@@ -261,7 +270,8 @@ function render() {
   cameras.update();
   room.updateWallTransparency(cameras.camera, cameras.mode === '3d');
   furniture.update();
-  renderer.render(scene, cameras.camera);
+  realism.sync(); // textures des meubles ou murs créés depuis l'image précédente
+  realism.render(cameras.camera);
   labelRenderer.render(scene, cameras.camera);
 }
 
@@ -272,11 +282,25 @@ function render() {
 const saved = loadFromLocalStorage();
 applyPlan(saved ?? validatePlan(EXAMPLE_PLAN));
 applyViewMode();
+const realistic = loadPreference('realistic', false) === true;
+realism.setEnabled(realistic);
+ui.setRealistic(realistic);
 if (saved) ui.toast('Plan restauré depuis la sauvegarde automatique.');
 
 renderer.setAnimationLoop(render);
 
 // Accès aux objets depuis la console du navigateur, en développement uniquement
 if (import.meta.env.DEV) {
-  window.roomPlanner = { THREE, scene, room, furniture, cameras, interaction, renderer, render, buildPlan };
+  window.roomPlanner = {
+    THREE,
+    scene,
+    room,
+    furniture,
+    cameras,
+    interaction,
+    renderer,
+    realism,
+    render,
+    buildPlan,
+  };
 }

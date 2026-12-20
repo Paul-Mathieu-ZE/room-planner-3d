@@ -73,10 +73,14 @@ function disposeObject(root) {
   });
 }
 
-/** Crée un matériau standard en mémorisant son opacité de base (utile pour la transparence des murs). */
-function wallMaterial(color, options = {}) {
+/**
+ * Crée un matériau standard en mémorisant son opacité de base (utile pour la transparence des murs).
+ * `surface` indique le type de matière pour le rendu réaliste (voir realism.js).
+ */
+function wallMaterial(color, options = {}, surface) {
   const mat = new THREE.MeshStandardMaterial({ color, roughness: 0.9, metalness: 0, ...options });
   mat.userData.baseOpacity = mat.opacity;
+  if (surface) mat.userData.surface = surface;
   return mat;
 }
 
@@ -97,9 +101,9 @@ function addWallBox(parent, materials, x0, x1, y0, y1, depth, z = 0) {
 /** Porte : cadre (2 montants + traverse), vantail et poignées des deux côtés. */
 function buildDoor(o, thickness, wallHeight) {
   const g = new THREE.Group();
-  const frameMat = wallMaterial(COLORS.doorFrame, { roughness: 0.6 });
-  const leafMat = wallMaterial(COLORS.doorLeaf, { roughness: 0.55 });
-  const metalMat = wallMaterial(COLORS.metal, { roughness: 0.3, metalness: 0.7 });
+  const frameMat = wallMaterial(COLORS.doorFrame, { roughness: 0.6 }, 'lacquer');
+  const leafMat = wallMaterial(COLORS.doorLeaf, { roughness: 0.55 }, 'wood');
+  const metalMat = wallMaterial(COLORS.metal, { roughness: 0.3, metalness: 0.7 }, 'metal');
 
   const x0 = o.offset - o.width / 2;
   const x1 = o.offset + o.width / 2;
@@ -122,7 +126,7 @@ function buildDoor(o, thickness, wallHeight) {
 /** Fenêtre : cadre, vitre, meneau central et appui. */
 function buildWindow(o, thickness, wallHeight) {
   const g = new THREE.Group();
-  const frameMat = wallMaterial(COLORS.windowFrame, { roughness: 0.5 });
+  const frameMat = wallMaterial(COLORS.windowFrame, { roughness: 0.5 }, 'lacquer');
   const glassMat = wallMaterial(COLORS.glass, {
     roughness: 0.05,
     metalness: 0.1,
@@ -378,11 +382,13 @@ export class Room {
     const L = this.length;
     const W = this.width;
 
-    // Sol
-    const floor = new THREE.Mesh(
-      new THREE.PlaneGeometry(L, W),
-      new THREE.MeshStandardMaterial({ color: COLORS.floor, roughness: 0.85 }),
-    );
+    // Sol : coordonnées de texture en mètres / 2 (une texture de parquet couvre 2 m × 2 m)
+    const floorGeometry = new THREE.PlaneGeometry(L, W);
+    const uv = floorGeometry.attributes.uv;
+    for (let i = 0; i < uv.count; i++) uv.setXY(i, (uv.getX(i) * L) / 2, (uv.getY(i) * W) / 2);
+    const floorMaterial = new THREE.MeshStandardMaterial({ color: COLORS.floor, roughness: 0.85 });
+    floorMaterial.userData.surface = 'parquet';
+    const floor = new THREE.Mesh(floorGeometry, floorMaterial);
     floor.rotation.x = -Math.PI / 2;
     floor.receiveShadow = true;
     floor.name = 'sol';
@@ -487,7 +493,7 @@ export class Room {
     group.rotation.y = spec.rotationY;
 
     // Faces : +x, -x, +y (dessus, foncé comme une coupe de plan), -y, +z, -z
-    const side = wallMaterial(COLORS.wall);
+    const side = wallMaterial(COLORS.wall, {}, 'plaster');
     const top = wallMaterial(COLORS.wallTop);
     const materials = [side, side, top, side, side, side];
 
@@ -555,6 +561,13 @@ export class Room {
   }
 
   /* ---------------------------- Transparence ----------------------------- */
+
+  /** Masque temporairement les murs semi-transparents (calcul de l'occlusion ambiante). */
+  setFadedWallsHidden(hidden) {
+    for (const wall of Object.values(this.walls)) {
+      if (wall.transparent) wall.group.visible = !hidden;
+    }
+  }
 
   /**
    * Rend semi-transparents les murs situés entre la caméra et la pièce

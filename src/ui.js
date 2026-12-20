@@ -40,6 +40,7 @@ export class UI {
       surface: $('#room-surface'),
       toggleView: $('#btn-toggle-view'),
       recenter: $('#btn-recenter'),
+      realistic: $('#toggle-realistic'),
       library: $('#furniture-library'),
       selectionInfo: $('#selection-info'),
       rotate: $('#btn-rotate'),
@@ -152,6 +153,11 @@ export class UI {
       : 'Clic gauche : tourner · Clic droit : déplacer · Molette : zoom · Glisser un meuble : le déplacer';
   }
 
+  /** Coche (ou décoche) l'interrupteur du rendu réaliste. */
+  setRealistic(enabled) {
+    this.el.realistic.checked = enabled;
+  }
+
   /* -------------------------- Portes et fenêtres ------------------------ */
 
   _buildOpeningSelects() {
@@ -229,6 +235,7 @@ export class UI {
   _bindButtons() {
     this.el.toggleView.addEventListener('click', () => this.h.onToggleView());
     this.el.recenter.addEventListener('click', () => this.h.onRecenter());
+    this.el.realistic.addEventListener('change', () => this.h.onToggleRealistic(this.el.realistic.checked));
     this.el.rotate.addEventListener('click', () => this.h.onRotate());
     this.el.remove.addEventListener('click', () => this.h.onDelete());
     this.el.addOpening.addEventListener('click', () =>
