@@ -7,10 +7,11 @@
  *   "room": { "name": "Chambre", "length": 5, "width": 4, "height": 2.5 },
  *   "openings": [{ "type": "door", "wall": "sud", "offset": 1.2, "width": 0.9, "height": 2.04, "sill": 0 }],
  *   "walls": [{ "a": [0.5, -2], "b": [0.5, 0.4], "thickness": 0.1, "openings": [{ "type": "door", "offset": 0.3 }] }],
- *   "furniture": [{ "type": "lit", "x": -1.4, "z": -1, "rotation": 0 }]
+ *   "furniture": [{ "type": "lit", "x": -1.4, "z": -1, "rotation": 0, "size": { "w": 1.4, "d": 1.9, "h": 1 } }]
  * }
  * Les murs intérieurs vont du point a au point b ([x, z] en mètres).
  * x / z sont en mètres (centre de la pièce = 0), rotation en quarts de tour (0 à 3).
+ * size (facultatif) : largeur w, profondeur d et hauteur h d'un meuble redimensionné, en mètres.
  */
 import { CATALOG } from './furniture.js';
 import { WALL_TYPES } from './walls.js';
@@ -70,6 +71,14 @@ export function validatePlan(raw) {
       x: f.x,
       z: f.z,
       rotation: isNumber(f.rotation) ? ((Math.round(f.rotation) % 4) + 4) % 4 : 0,
+      // Dimensions personnalisées (facultatives), bornées dans furniture.js
+      ...(f.size && typeof f.size === 'object'
+        ? {
+            size: Object.fromEntries(
+              ['w', 'd', 'h'].filter((k) => isNumber(f.size[k]) && f.size[k] > 0).map((k) => [k, f.size[k]]),
+            ),
+          }
+        : {}),
     }));
 
   // Murs intérieurs

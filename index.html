@@ -88,6 +88,27 @@
         <section class="panel">
           <h2>Sélection</h2>
           <p id="selection-info" class="hint">Aucun meuble sélectionné. Cliquez sur un meuble dans la scène.</p>
+          <div id="size-editor" class="wall-editor" hidden>
+            <div class="field-grid">
+              <label class="field">
+                <span>Largeur (cm)</span>
+                <input id="size-w" type="number" step="1" min="10" inputmode="numeric" />
+              </label>
+              <label class="field">
+                <span>Profondeur (cm)</span>
+                <input id="size-d" type="number" step="1" min="10" inputmode="numeric" />
+              </label>
+              <label class="field">
+                <span>Hauteur (cm)</span>
+                <input id="size-h" type="number" step="1" min="10" inputmode="numeric" />
+              </label>
+            </div>
+            <label class="check">
+              <input id="size-ratio" type="checkbox" />
+              <span>Garder les proportions</span>
+            </label>
+            <button id="btn-size-reset" class="btn btn-ghost btn-block" type="button">Dimensions d'origine</button>
+          </div>
           <div id="wall-editor" class="wall-editor" hidden>
             <div class="field-grid two">
               <label class="field">

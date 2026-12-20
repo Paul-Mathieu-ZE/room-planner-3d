@@ -82,6 +82,7 @@ Pour découper l'espace en plusieurs pièces (chambre, salle de bain, couloir…
 - **Clic** sur un meuble pour le sélectionner (surbrillance bleue + boîte englobante).
 - **Glisser-déposer** sur le sol par raycasting, en vue 3D comme en vue de dessus.
 - **R** : rotation de 90° · **Suppr** : suppression · **Échap** : désélection.
+- **Redimensionnement** : largeur, profondeur et hauteur (en cm) modifiables dans le panneau « Sélection », avec option « Garder les proportions » et retour aux dimensions d'origine. Le modèle est étiré en conséquence (en 3D comme sur le plan exporté) ; un meuble ne peut pas dépasser la taille de la pièce ni la hauteur sous plafond.
 - Les meubles **restent toujours à l'intérieur de la pièce**, y compris quand on la redimensionne.
 - Un nouveau meuble est placé automatiquement sur un emplacement libre.
 
@@ -202,7 +203,7 @@ room-planner-3d/
     { "type": "door", "wall": "ouest", "offset": 1.2, "width": 0.9, "height": 2.04, "sill": 0 }
   ],
   "furniture": [
-    { "type": "lit", "x": -1.45, "z": -1, "rotation": 0 },
+    { "type": "lit", "x": -1.45, "z": -1, "rotation": 0, "size": { "w": 1.4, "d": 1.9, "h": 1 } },
     { "type": "armoire", "x": 2.2, "z": 0.9, "rotation": 3 }
   ],
   "walls": [
@@ -214,6 +215,7 @@ room-planner-3d/
 - Les distances sont en **mètres**, l'origine est au **centre de la pièce** ; `x` va d'ouest en est, `z` du nord au sud.
 - `offset` : position du centre de l'ouverture par rapport au milieu du mur.
 - `rotation` : nombre de quarts de tour (0 à 3).
+- `size` (facultatif) : dimensions personnalisées d'un meuble en mètres (`w` largeur, `d` profondeur, `h` hauteur).
 - `walls` : murs intérieurs du point `a` au point `b` (`[x, z]`), épaisseur en mètres ; `offset` des ouvertures mesuré depuis le milieu du mur.
 - Types de meubles : `lit`, `canape`, `table`, `chaise`, `armoire`, `bureau`, `lampe`.
 

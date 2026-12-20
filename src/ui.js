@@ -47,6 +47,10 @@ export class UI {
       wallThickness: $('#wall-thickness'),
       drawWalls: $('#btn-draw-walls'),
       wallEditor: $('#wall-editor'),
+      sizeEditor: $('#size-editor'),
+      sizeInputs: { w: $('#size-w'), d: $('#size-d'), h: $('#size-h') },
+      sizeRatio: $('#size-ratio'),
+      sizeReset: $('#btn-size-reset'),
       wallLength: $('#wall-length'),
       wallSelectedThickness: $('#wall-selected-thickness'),
       wallDoor: $('#btn-wall-door'),
@@ -155,6 +159,12 @@ export class UI {
     this.el.remove.disabled = !hasItem;
     const isWall = hasItem && this.wallManager.walls.includes(item);
     this.el.wallEditor.hidden = !isWall;
+    this.el.sizeEditor.hidden = !hasItem || isWall;
+    if (hasItem && !isWall) {
+      for (const [key, input] of Object.entries(this.el.sizeInputs)) {
+        if (document.activeElement !== input) input.value = String(Math.round(item.size[key] * 100));
+      }
+    }
     if (isWall) {
       this._showWall(item);
       return;
@@ -370,6 +380,15 @@ export class UI {
     this.el.wallSelectedThickness.addEventListener('change', () =>
       this.h.onWallThickness(parseFloat(this.el.wallSelectedThickness.value)),
     );
+    // Dimensions du meuble sélectionné (saisies en cm)
+    for (const [key, input] of Object.entries(this.el.sizeInputs)) {
+      input.addEventListener('change', () => {
+        const value = parseFloat(input.value);
+        if (Number.isFinite(value) && value > 0)
+          this.h.onFurnitureSize(key, value / 100, this.el.sizeRatio.checked);
+      });
+    }
+    this.el.sizeReset.addEventListener('click', () => this.h.onFurnitureSizeReset());
     this.el.wallDoor.addEventListener('click', () => this.h.onWallAddOpening('door'));
     this.el.wallWindow.addEventListener('click', () => this.h.onWallAddOpening('window'));
     this.el.realistic.addEventListener('change', () => this.h.onToggleRealistic(this.el.realistic.checked));

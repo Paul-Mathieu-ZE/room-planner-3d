@@ -13,6 +13,9 @@ import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.j
 const HIGHLIGHT_COLOR = new THREE.Color(0x3b82f6);
 const HIGHLIGHT_INTENSITY = 0.45;
 
+/** Dimensions admises pour un meuble redimensionné (m). */
+export const SIZE_LIMITS = { min: 0.1, max: 5 };
+
 /* -------------------------------------------------------------------------- */
 /*  Outils de modélisation                                                    */
 /* -------------------------------------------------------------------------- */
@@ -233,10 +236,11 @@ export class FurnitureManager {
   /**
    * Ajoute un meuble du catalogue.
    * @param {string} type clé du catalogue
-   * @param {{x?:number,z?:number,rotation?:number}} placement position au sol et nombre de quarts de tour
+   * @param {{x?:number,z?:number,rotation?:number,size?:{w?:number,d?:number,h?:number}}} placement
+   *   position au sol, nombre de quarts de tour et dimensions personnalisées éventuelles
    * @param {import('./room.js').Room} [room] si fourni, la position est contrainte à la pièce
    */
-  add(type, { x = 0, z = 0, rotation = 0 } = {}, room) {
+  add(type, { x = 0, z = 0, rotation = 0, size } = {}, room) {
     const def = CATALOG[type];
     if (!def) return null;
 
@@ -255,7 +259,7 @@ export class FurnitureManager {
       id: ++furnitureCounter,
       type,
       rotation: ((Math.round(rotation) % 4) + 4) % 4,
-      size: { ...def.size },
+      size: clampSize({ ...def.size, ...size }, room),
       group,
       model: null,
       label,
@@ -319,13 +323,45 @@ export class FurnitureManager {
     for (const item of this.items) this.setPosition(item, item.group.position.x, item.group.position.z, room);
   }
 
+  /**
+   * Redimensionne un meuble (valeurs en mètres, bornées), puis le garde dans la pièce.
+   * @param {{w?:number,d?:number,h?:number}} size
+   */
+  setSize(item, size, room) {
+    item.size = clampSize({ ...item.size, ...size }, room);
+    if (room) {
+      // Pas plus grand que la pièce dans le sens où il est posé
+      const [maxW, maxD] = item.rotation % 2 === 0 ? [room.length, room.width] : [room.width, room.length];
+      item.size.w = Math.min(item.size.w, Math.floor(maxW * 100) / 100);
+      item.size.d = Math.min(item.size.d, Math.floor(maxD * 100) / 100);
+    }
+    this._buildModel(item);
+    this.setPosition(item, item.group.position.x, item.group.position.z, room);
+    this.update();
+  }
+
+  /** Remet les dimensions d'origine du catalogue. */
+  resetSize(item, room) {
+    this.setSize(item, { ...CATALOG[item.type].size }, room);
+  }
+
+  /** Le meuble a-t-il des dimensions différentes de celles du catalogue ? */
+  isResized(item) {
+    const base = CATALOG[item.type].size;
+    return ['w', 'd', 'h'].some((k) => Math.abs(item.size[k] - base[k]) > 1e-6);
+  }
+
   /** (Re)construit le modèle 3D d'un objet à partir de ses dimensions. */
   _buildModel(item) {
     if (item.model) {
       item.group.remove(item.model);
       disposeObject(item.model);
     }
-    item.model = CATALOG[item.type].build(item.size);
+    // Le modèle est construit aux dimensions du catalogue puis mis à l'échelle :
+    // largeur (x), hauteur (y) et profondeur (z) se règlent indépendamment.
+    const base = CATALOG[item.type].size;
+    item.model = CATALOG[item.type].build(base);
+    item.model.scale.set(item.size.w / base.w, item.size.h / base.h, item.size.d / base.d);
     item.group.add(item.model);
     item.label.position.set(0, item.size.h + 0.05, 0);
     if (this.selected === item) {
@@ -388,8 +424,16 @@ export class FurnitureManager {
       x: it.group.position.x,
       z: it.group.position.z,
       rotation: it.rotation,
+      ...(this.isResized(it) ? { size: { ...it.size } } : {}),
     }));
   }
+}
+
+/** Borne les dimensions d'un meuble (au centimètre près ; hauteur limitée par le plafond). */
+function clampSize(size, room) {
+  const maxH = room ? room.height : SIZE_LIMITS.max;
+  const fix = (v, max) => Math.round(Math.min(max, Math.max(SIZE_LIMITS.min, v)) * 100) / 100;
+  return { w: fix(size.w, SIZE_LIMITS.max), d: fix(size.d, SIZE_LIMITS.max), h: fix(size.h, maxH) };
 }
 
 /** Active / désactive la surbrillance (teinte émissive bleue) d'un meuble. */

@@ -205,6 +205,27 @@ const ui = new UI({
       if (photo.active || photoStarting) stopPhoto();
       else startPhoto();
     },
+    onFurnitureSize(key, value, keepRatio) {
+      stopPhoto();
+      const item = furniture.selected;
+      if (!item) return;
+      let size = { [key]: value };
+      if (keepRatio) {
+        // Proportions conservées : les trois dimensions suivent le même facteur
+        const k = value / item.size[key];
+        size = { w: item.size.w * k, d: item.size.d * k, h: item.size.h * k };
+      }
+      furniture.setSize(item, size, room);
+      ui.setSelection(item);
+      autosave.schedule();
+    },
+    onFurnitureSizeReset() {
+      stopPhoto();
+      if (!furniture.selected) return;
+      furniture.resetSize(furniture.selected, room);
+      ui.setSelection(furniture.selected);
+      autosave.schedule();
+    },
     onToggleDrawing(thickness) {
       if (interaction.drawing) {
         interaction.stopDrawing();

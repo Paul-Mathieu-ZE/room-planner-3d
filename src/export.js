@@ -157,14 +157,20 @@ export function drawPlan(room, furniture, walls, { maxSize = 2400 } = {}) {
     ctx.save();
     ctx.translate(x, z);
     ctx.rotate((-item.rotation * Math.PI) / 2); // rotation autour de Y ⇔ rotation inverse dans le plan
-    ctx.lineWidth = px(1.6);
+    // Symbole dessiné aux dimensions du catalogue puis étiré aux dimensions réelles du meuble
+    const base = CATALOG[item.type].size;
+    const sx = w / base.w;
+    const sz = d / base.d;
+    ctx.scale(sx, sz);
+    const thin = 1 / Math.max(sx, sz);
+    ctx.lineWidth = px(1.6) * thin;
     ctx.strokeStyle = '#4a4a4a';
     if (item.type === 'lampe') {
       SYMBOLS.lampe(ctx);
     } else {
-      strokeRect(ctx, -w / 2, -d / 2, w, d, '#ffffff');
-      ctx.lineWidth = px(1);
-      SYMBOLS[item.type]?.(ctx, item.size);
+      strokeRect(ctx, -base.w / 2, -base.d / 2, base.w, base.d, '#ffffff');
+      ctx.lineWidth = px(1) * thin;
+      SYMBOLS[item.type]?.(ctx, base);
     }
     ctx.restore();
   }
