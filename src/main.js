@@ -7,6 +7,7 @@ import { CSS2DRenderer } from 'three/addons/renderers/CSS2DRenderer.js';
 import './style.css';
 import { Room, WALLS, OPENING_TYPES, ROOM_LIMITS } from './room.js';
 import { FurnitureManager, CATALOG } from './furniture.js';
+import { WallManager, WALL_TYPES } from './walls.js';
 import { CameraController, InteractionController } from './controls.js';
 import { UI } from './ui.js';
 import { RealismController } from './realism.js';
@@ -117,6 +118,7 @@ scene.add(ground);
 
 const room = new Room(scene);
 const furniture = new FurnitureManager(scene);
+const walls = new WallManager(scene, room);
 const cameras = new CameraController(renderer.domElement);
 const realism = new RealismController({ renderer, scene, ambient, sun, room });
 const photo = new PhotoRenderer({
@@ -148,6 +150,7 @@ function buildPlan() {
     version: PLAN_VERSION,
     room: { name: room.name, ...room.getDimensions() },
     openings: room.openingsToJSON(),
+    walls: walls.toJSON(),
     furniture: furniture.toJSON(),
   };
 }
@@ -168,6 +171,8 @@ const ui = new UI({
   walls: WALLS,
   openingTypes: OPENING_TYPES,
   roomLimits: ROOM_LIMITS,
+  wallTypes: WALL_TYPES,
+  wallManager: walls,
   handlers: {
     onRoomChange(partial) {
       stopPhoto();
@@ -189,7 +194,8 @@ const ui = new UI({
       autosave.schedule();
     },
     onSetView(mode) {
-      if (mode === 'top') stopPhoto(); // le path tracing n'a de sens qu'en perspective
+      if (mode === 'top') stopPhoto();
+      if (mode !== 'top') interaction.stopDrawing(); // le path tracing n'a de sens qu'en perspective
       cameras.setMode(mode);
       applyViewMode();
       if (photo.active) photo.setCamera(cameras.camera);
@@ -199,15 +205,59 @@ const ui = new UI({
       if (photo.active || photoStarting) stopPhoto();
       else startPhoto();
     },
-    onPartitionLength(length) {
+    onToggleDrawing(thickness) {
+      if (interaction.drawing) {
+        interaction.stopDrawing();
+        return;
+      }
       stopPhoto();
-      if (!furniture.selected) return;
-      furniture.setPartitionLength(furniture.selected, length, room);
-      ui.setSelection(furniture.selected);
+      if (cameras.mode !== 'top') {
+        // Le dessin se fait le plus facilement sur le plan 2D
+        cameras.setMode('top');
+        applyViewMode();
+      }
+      interaction.startDrawing(thickness);
+    },
+    onDrawingThickness: (thickness) => interaction.setDrawingThickness(thickness),
+    onWallLength(length) {
+      stopPhoto();
+      if (!walls.selected) return;
+      walls.setLength(walls.selected, length);
+      ui.setSelection(walls.selected);
+      autosave.schedule();
+    },
+    onWallThickness(thickness) {
+      stopPhoto();
+      if (!walls.selected) return;
+      walls.setThickness(walls.selected, thickness);
+      ui.setSelection(walls.selected);
+      autosave.schedule();
+    },
+    onWallAddOpening(type) {
+      stopPhoto();
+      const wall = walls.selected;
+      if (!wall) return;
+      if (!walls.addOpening(wall, type)) {
+        ui.toast('Pas assez de place sur ce mur.', 'error');
+        return;
+      }
+      ui.renderWallOpenings(wall);
+      autosave.schedule();
+    },
+    onWallMoveOpening(id, offset) {
+      stopPhoto();
+      const applied = walls.moveOpening(walls.selected, id, offset);
+      autosave.schedule();
+      return applied;
+    },
+    onWallRemoveOpening(id) {
+      stopPhoto();
+      walls.removeOpening(walls.selected, id);
+      ui.renderWallOpenings(walls.selected);
       autosave.schedule();
     },
     onExportPlan() {
-      exportPlanPNG(room, furniture).then(() => ui.toast('Plan 2D exporté en PNG.', 'success'));
+      exportPlanPNG(room, furniture, walls).then(() => ui.toast('Plan 2D exporté en PNG.', 'success'));
     },
     async onExportView() {
       const blob = photo.active ? await photo.captureImage() : await captureView();
@@ -271,9 +321,14 @@ const interaction = new InteractionController({
   container: viewport,
   cameras,
   furniture,
+  walls,
   room,
-  onSelect: (item) => ui.setSelection(item),
-  onChange: () => autosave.schedule(),
+  onSelect: (target) => ui.setSelection(target),
+  onChange: () => {
+    stopPhoto();
+    autosave.schedule();
+  },
+  onDrawingChange: (drawing) => ui.setDrawing(drawing),
 });
 
 /* -------------------------------------------------------------------------- */
@@ -282,20 +337,21 @@ const interaction = new InteractionController({
 
 /** À appeler après tout changement de dimensions de la pièce. */
 function afterRoomGeometryChange() {
-  furniture.updatePartitions(room); // les cloisons suivent la hauteur sous plafond
+  walls.refresh(); // murs intérieurs : hauteur et extrémités suivent la pièce
   furniture.clampAll(room);
   cameras.setRoomSize(room.getDimensions());
   fitSunToRoom();
   ui.setRoomDimensions(room.getDimensions());
   ui.setRoomName(room.name);
   ui.renderOpenings(room);
-  ui.setSelection(furniture.selected);
+  ui.setSelection(interaction.selected);
 }
 
 /** Affiche les cotes, les symboles de plan et les noms des meubles uniquement en vue de dessus. */
 function applyViewMode() {
   const top = cameras.mode === 'top';
   room.setPlanMode(top);
+  walls.setPlanMode(top);
   room.setEyeMode(cameras.mode === 'eye');
   furniture.setLabelsVisible(top);
   ui.setViewMode(cameras.mode);
@@ -308,7 +364,9 @@ function applyPlan(plan) {
   room.setDimensions(plan.room);
   room.setOpenings(plan.openings);
   furniture.clear();
+  walls.clear();
   for (const f of plan.furniture) furniture.add(f.type, f, room);
+  for (const w of plan.walls) walls.add(w.a, w.b, w.thickness, w.openings);
   afterRoomGeometryChange();
   cameras.fitAll();
 }
@@ -318,6 +376,7 @@ function applyPlan(plan) {
 /* -------------------------------------------------------------------------- */
 
 async function startPhoto() {
+  interaction.stopDrawing();
   if (cameras.mode === 'top') {
     cameras.setMode('3d');
     applyViewMode();
@@ -422,6 +481,7 @@ if (import.meta.env.DEV) {
     renderer,
     realism,
     photo,
+    walls,
     render,
     buildPlan,
   };

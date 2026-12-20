@@ -67,14 +67,16 @@ Tous les meubles sont modélisés en code à partir de formes simples (`BoxGeome
 | Armoire 2 portes | 120 × 60 × 200 cm |
 | Bureau avec caisson | 120 × 60 × 75 cm |
 | Lampadaire (avec lumière) | 40 × 40 × 160 cm |
-| **Cloison** | longueur réglable × 7 cm × hauteur de la pièce |
 
 Les arêtes des meubles sont légèrement arrondies et les murs ont des plinthes, ce qui rend les volumes plus crédibles.
 
-### Cloisons
-- Ajout depuis la bibliothèque, déplacement et rotation comme un meuble.
-- **Longueur réglable** dans le panneau « Sélection » (limitée à la taille de la pièce).
-- Hauteur toujours égale à la hauteur sous plafond ; dessinées comme des murs sur le plan.
+### Murs intérieurs
+Pour découper l'espace en plusieurs pièces (chambre, salle de bain, couloir…) :
+- bouton **Dessiner des murs** (la vue passe en plan 2D) : chaque clic pose un angle, les murs s'enchaînent ; **double-clic**, **clic droit** ou **Échap** termine la suite, un second Échap quitte l'outil ;
+- **aimantation** : extrémités des autres murs, angles et faces de la pièce, angles de 45°, longueurs arrondies à 5 cm (**Maj** pour dessiner librement) ; la longueur s'affiche pendant le tracé ;
+- épaisseurs : cloison 7 cm, cloison 10 cm, mur porteur 20 cm ;
+- un mur se **sélectionne**, se **déplace** (glisser), **pivote** (R) et se **supprime** (Suppr) ; on peut modifier sa longueur et son épaisseur, et y ajouter des **portes** et des **fenêtres** déplaçables ;
+- hauteur toujours égale à la hauteur sous plafond, plinthes des deux côtés ; les murs apparaissent sur le plan 2D exporté.
 
 ### Édition
 - **Clic** sur un meuble pour le sélectionner (surbrillance bleue + boîte englobante).
@@ -115,6 +117,7 @@ Les arêtes des meubles sont légèrement arrondies et les murs ont des plinthes
 | Pivoter de 90° | `R` |
 | Supprimer | `Suppr` (ou `Retour arrière` sur Mac) |
 | Désélectionner | `Échap` ou clic dans le vide |
+| Dessiner des murs | Clic par angle · double-clic / clic droit / `Échap` pour finir · `Maj` sans aimantation |
 | Marcher (vue Visite) | `Z` `Q` `S` `D`, flèches ou molette |
 | Regarder autour (vue Visite) | Clic gauche + glisser |
 
@@ -174,6 +177,7 @@ room-planner-3d/
 │   ├── main.js                    # Point d'entrée : scène, rendu, éclairage, liaison des modules
 │   ├── room.js                    # Pièce : sol, murs, portes, fenêtres, cotes, transparence
 │   ├── furniture.js               # Catalogue des meubles et gestion des meubles placés
+│   ├── walls.js                   # Murs intérieurs : dessin, aimantation, ouvertures
 │   ├── controls.js                # Caméras 3D / plan, OrbitControls, sélection et glisser-déposer
 │   ├── ui.js                      # Panneau latéral et notifications
 │   ├── storage.js                 # localStorage, export / import JSON, validation
@@ -199,8 +203,10 @@ room-planner-3d/
   ],
   "furniture": [
     { "type": "lit", "x": -1.45, "z": -1, "rotation": 0 },
-    { "type": "armoire", "x": 2.2, "z": 0.9, "rotation": 3 },
-    { "type": "cloison", "x": 0.6, "z": 0.5, "rotation": 0, "length": 2.4 }
+    { "type": "armoire", "x": 2.2, "z": 0.9, "rotation": 3 }
+  ],
+  "walls": [
+    { "a": [0.5, -2], "b": [0.5, 0], "thickness": 0.1, "openings": [{ "type": "door", "offset": 0 }] }
   ]
 }
 ```
@@ -208,8 +214,8 @@ room-planner-3d/
 - Les distances sont en **mètres**, l'origine est au **centre de la pièce** ; `x` va d'ouest en est, `z` du nord au sud.
 - `offset` : position du centre de l'ouverture par rapport au milieu du mur.
 - `rotation` : nombre de quarts de tour (0 à 3).
-- `length` : longueur d'une cloison (m).
-- Types : `lit`, `canape`, `table`, `chaise`, `armoire`, `bureau`, `lampe`, `cloison`.
+- `walls` : murs intérieurs du point `a` au point `b` (`[x, z]`), épaisseur en mètres ; `offset` des ouvertures mesuré depuis le milieu du mur.
+- Types de meubles : `lit`, `canape`, `table`, `chaise`, `armoire`, `bureau`, `lampe`.
 
 ---
 

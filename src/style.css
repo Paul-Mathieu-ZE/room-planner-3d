@@ -380,6 +380,30 @@ input[type='text']:focus {
   color: var(--text);
 }
 
+/* Éditeur du mur sélectionné */
+.wall-editor {
+  margin: 10px 0;
+  padding: 10px;
+  background: #f9fafb;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+}
+
+.wall-editor .field-grid.two {
+  margin-bottom: 8px;
+}
+
+.dim-label-small {
+  padding: 1px 5px;
+  font-size: 11px;
+}
+
+.dim-label-live {
+  color: #fff;
+  background: var(--accent);
+  border-color: var(--accent);
+}
+
 /* Bibliothèque de meubles */
 .furniture-grid {
   display: grid;

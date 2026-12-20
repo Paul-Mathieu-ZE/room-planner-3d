@@ -6,12 +6,14 @@
  *   "version": 1,
  *   "room": { "name": "Chambre", "length": 5, "width": 4, "height": 2.5 },
  *   "openings": [{ "type": "door", "wall": "sud", "offset": 1.2, "width": 0.9, "height": 2.04, "sill": 0 }],
- *   "furniture": [{ "type": "lit", "x": -1.4, "z": -1, "rotation": 0 },
- *                 { "type": "cloison", "x": 0.5, "z": 0, "rotation": 1, "length": 2.4 }]
+ *   "walls": [{ "a": [0.5, -2], "b": [0.5, 0.4], "thickness": 0.1, "openings": [{ "type": "door", "offset": 0.3 }] }],
+ *   "furniture": [{ "type": "lit", "x": -1.4, "z": -1, "rotation": 0 }]
  * }
+ * Les murs intérieurs vont du point a au point b ([x, z] en mètres).
  * x / z sont en mètres (centre de la pièce = 0), rotation en quarts de tour (0 à 3).
  */
-import { CATALOG, PARTITION_LIMITS } from './furniture.js';
+import { CATALOG } from './furniture.js';
+import { WALL_TYPES } from './walls.js';
 import { WALLS, OPENING_TYPES, ROOM_LIMITS } from './room.js';
 
 export const PLAN_VERSION = 1;
@@ -68,12 +70,46 @@ export function validatePlan(raw) {
       x: f.x,
       z: f.z,
       rotation: isNumber(f.rotation) ? ((Math.round(f.rotation) % 4) + 4) % 4 : 0,
-      ...(CATALOG[f.type].resizable && isNumber(f.length)
-        ? { length: clamp(f.length, PARTITION_LIMITS.min, PARTITION_LIMITS.max) }
-        : {}),
     }));
 
-  return { version: PLAN_VERSION, room, openings, furniture };
+  // Murs intérieurs
+  const thicknesses = Object.keys(WALL_TYPES).map(Number);
+  const nearestThickness = (t) =>
+    isNumber(t) ? thicknesses.reduce((best, v) => (Math.abs(v - t) < Math.abs(best - t) ? v : best)) : 0.1;
+  const point = (p) => (Array.isArray(p) && isNumber(p[0]) && isNumber(p[1]) ? { x: p[0], z: p[1] } : null);
+  const walls = (Array.isArray(raw.walls) ? raw.walls : [])
+    .map(
+      (w) =>
+        w && { a: point(w.a), b: point(w.b), thickness: nearestThickness(w.thickness), openings: w.openings },
+    )
+    .filter((w) => w && w.a && w.b)
+    .map((w) => ({
+      ...w,
+      openings: (Array.isArray(w.openings) ? w.openings : [])
+        .filter((o) => o && OPENING_TYPES[o.type] && isNumber(o.offset))
+        .map((o) => ({
+          type: o.type,
+          offset: o.offset,
+          ...(isNumber(o.width) ? { width: clamp(o.width, 0.4, 3) } : {}),
+          ...(o.type === 'window' && isNumber(o.sill) ? { sill: clamp(o.sill, 0, room.height - 0.3) } : {}),
+          ...(isNumber(o.height) ? { height: clamp(o.height, 0.3, room.height) } : {}),
+        })),
+    }));
+
+  // Compatibilité : les anciennes « cloisons » (objets) deviennent des murs
+  for (const f of Array.isArray(raw.furniture) ? raw.furniture : []) {
+    if (!f || f.type !== 'cloison' || !isNumber(f.x) || !isNumber(f.z)) continue;
+    const half = (isNumber(f.length) ? f.length : 2) / 2;
+    const alongX = !isNumber(f.rotation) || Math.round(f.rotation) % 2 === 0;
+    walls.push({
+      a: alongX ? { x: f.x - half, z: f.z } : { x: f.x, z: f.z - half },
+      b: alongX ? { x: f.x + half, z: f.z } : { x: f.x, z: f.z + half },
+      thickness: 0.07,
+      openings: [],
+    });
+  }
+
+  return { version: PLAN_VERSION, room, openings, walls, furniture };
 }
 
 /* -------------------------------------------------------------------------- */

@@ -251,7 +251,7 @@ export class CameraController {
 }
 
 /* -------------------------------------------------------------------------- */
-/*  Édition : sélection, glisser-déposer, raccourcis clavier                  */
+/*  Édition : sélection, glisser-déposer, dessin des murs, raccourcis clavier  */
 /* -------------------------------------------------------------------------- */
 
 export class InteractionController {
@@ -261,25 +261,41 @@ export class InteractionController {
    * @param {HTMLElement} options.container parent du canvas
    * @param {CameraController} options.cameras
    * @param {import('./furniture.js').FurnitureManager} options.furniture
+   * @param {import('./walls.js').WallManager} options.walls
    * @param {import('./room.js').Room} options.room
-   * @param {(item:object|null)=>void} [options.onSelect] appelé quand la sélection change
-   * @param {()=>void} [options.onChange] appelé quand le plan est modifié
+   * @param {(target:object|null)=>void} [options.onSelect] sélection changée (meuble, mur ou null)
+   * @param {()=>void} [options.onChange] plan modifié
+   * @param {(drawing:boolean)=>void} [options.onDrawingChange] début / fin du dessin des murs
    */
-  constructor({ domElement, container, cameras, furniture, room, onSelect = () => {}, onChange = () => {} }) {
+  constructor({
+    domElement,
+    container,
+    cameras,
+    furniture,
+    walls,
+    room,
+    onSelect = () => {},
+    onChange = () => {},
+    onDrawingChange = () => {},
+  }) {
     this.domElement = domElement;
     this.cameras = cameras;
     this.furniture = furniture;
+    this.walls = walls;
     this.room = room;
     this.onSelect = onSelect;
     this.onChange = onChange;
+    this.onDrawingChange = onDrawingChange;
 
     this._raycaster = new THREE.Raycaster();
     this._pointer = new THREE.Vector2();
     this._floor = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0); // plan du sol y = 0
     this._hit = new THREE.Vector3();
     this.enabled = true; // désactivé pendant le rendu photo
+    this.selected = null; // meuble ou mur sélectionné
     this._drag = null; // déplacement en cours
     this._down = null; // clic dans le vide (pour désélectionner)
+    this.drawing = null; // { thickness, start } pendant le dessin des murs
 
     // Écoute en phase de capture sur le conteneur : on intercepte le clic
     // AVANT les OrbitControls (attachés au canvas) pour pouvoir les bloquer.
@@ -287,34 +303,77 @@ export class InteractionController {
     domElement.addEventListener('pointermove', (e) => this._onPointerMove(e));
     domElement.addEventListener('pointerup', (e) => this._onPointerUp(e));
     domElement.addEventListener('pointercancel', (e) => this._onPointerUp(e));
+    domElement.addEventListener('dblclick', () => this._endChain());
     window.addEventListener('keydown', (e) => this._onKeyDown(e));
   }
 
-  get selected() {
-    return this.furniture.selected;
+  /** Le sélectionné est-il un mur ? */
+  isWall(target) {
+    return Boolean(target) && this.walls.walls.includes(target);
   }
 
-  select(item) {
+  select(target) {
+    const wall = this.isWall(target) ? target : null;
+    const item = wall ? null : target;
     this.furniture.select(item);
-    this.onSelect(item);
+    this.walls.select(wall);
+    this.selected = target ?? null;
+    this.onSelect(this.selected);
   }
 
-  /** Pivote le meuble sélectionné de 90°. */
+  /** Pivote de 90° le meuble ou le mur sélectionné. */
   rotateSelected() {
-    const item = this.selected;
-    if (!item) return;
-    this.furniture.rotate(item, this.room);
-    this.onSelect(item);
+    const target = this.selected;
+    if (!target) return;
+    if (this.isWall(target)) this.walls.rotate(target);
+    else this.furniture.rotate(target, this.room);
+    this.onSelect(target);
     this.onChange();
   }
 
-  /** Supprime le meuble sélectionné. */
+  /** Supprime le meuble ou le mur sélectionné. */
   deleteSelected() {
-    const item = this.selected;
-    if (!item) return;
+    const target = this.selected;
+    if (!target) return;
     this.select(null);
-    this.furniture.remove(item);
+    if (this.isWall(target)) this.walls.remove(target);
+    else this.furniture.remove(target);
     this.onChange();
+  }
+
+  /* ---------------------------- Dessin des murs -------------------------- */
+
+  /** Active l'outil : chaque clic pose un angle, double-clic / Échap / clic droit termine. */
+  startDrawing(thickness) {
+    this.select(null);
+    this.drawing = { thickness, start: null };
+    this.domElement.style.cursor = 'crosshair';
+    this.onDrawingChange(true);
+  }
+
+  stopDrawing() {
+    if (!this.drawing) return;
+    this.drawing = null;
+    this.walls.clearPreview();
+    this.domElement.style.cursor = '';
+    this.onDrawingChange(false);
+  }
+
+  setDrawingThickness(thickness) {
+    if (this.drawing) this.drawing.thickness = thickness;
+  }
+
+  /** Termine la suite de murs en cours, sans quitter l'outil. */
+  _endChain() {
+    if (!this.drawing) return;
+    this.drawing.start = null;
+    this.walls.clearPreview();
+  }
+
+  _drawPoint(event) {
+    const p = this._floorPoint(event);
+    if (!p) return null;
+    return this.walls.snap({ x: p.x, z: p.z }, this.drawing.start, event.shiftKey);
   }
 
   /* ------------------------------ Raycasting ----------------------------- */
@@ -329,13 +388,16 @@ export class InteractionController {
     this._raycaster.setFromCamera(this._pointer, this.cameras.camera);
   }
 
-  /** Meuble situé sous le curseur, ou null. */
-  _pickFurniture(event) {
+  /** Meuble ou mur situé sous le curseur (le plus proche), ou null. */
+  _pick(event) {
     this._setRay(event);
-    const hits = this._raycaster.intersectObjects(this.furniture.group.children, true);
+    const hits = this._raycaster.intersectObjects(
+      [...this.furniture.group.children, ...this.walls.group.children],
+      true,
+    );
     for (const hit of hits) {
-      const item = this.furniture.findByObject(hit.object);
-      if (item) return item;
+      const target = this.furniture.findByObject(hit.object) ?? this.walls.findByObject(hit.object);
+      if (target) return target;
     }
     return null;
   }
@@ -349,24 +411,43 @@ export class InteractionController {
   /* ------------------------------ Événements ----------------------------- */
 
   _onPointerDown(event) {
-    if (!this.enabled || event.target !== this.domElement || event.button !== 0) return;
-    const item = this._pickFurniture(event);
+    if (!this.enabled || event.target !== this.domElement) return;
 
-    if (!item) {
+    if (this.drawing) {
+      if (event.button === 2 && this.drawing.start) {
+        // Clic droit pendant un tracé : fin de la suite de murs (sinon il déplace la vue)
+        event.stopPropagation();
+        this._endChain();
+        return;
+      }
+      if (event.button !== 0) return;
+      event.stopPropagation(); // le clic gauche sert à poser les points, pas à déplacer la vue
+      this._down = { x: event.clientX, y: event.clientY, pointerId: event.pointerId, draw: true };
+      return;
+    }
+
+    if (event.button !== 0) return;
+    const target = this._pick(event);
+
+    if (!target) {
       // Clic dans le vide : on désélectionnera au relâchement si la souris n'a pas bougé
       this._down = { x: event.clientX, y: event.clientY, pointerId: event.pointerId };
       return;
     }
 
-    // Clic sur un meuble : sélection + début du glisser-déposer
+    // Clic sur un meuble ou un mur : sélection + début du glisser-déposer
     event.stopPropagation(); // les OrbitControls ne reçoivent pas ce clic
-    this.select(item);
+    this.select(target);
     const p = this._floorPoint(event);
+    const wall = this.isWall(target);
     this._drag = {
-      item,
+      target,
+      wall,
       pointerId: event.pointerId,
-      offsetX: p ? item.group.position.x - p.x : 0,
-      offsetZ: p ? item.group.position.z - p.z : 0,
+      startPoint: p ? { x: p.x, z: p.z } : null,
+      startEnds: wall ? { a: { ...target.a }, b: { ...target.b } } : null,
+      offsetX: !wall && p ? target.group.position.x - p.x : 0,
+      offsetZ: !wall && p ? target.group.position.z - p.z : 0,
       moved: false,
     };
     this.cameras.lock(true);
@@ -375,35 +456,67 @@ export class InteractionController {
   }
 
   _onPointerMove(event) {
+    if (this.drawing) {
+      if (!this.enabled) return;
+      const p = this._drawPoint(event);
+      if (p && this.drawing.start) this.walls.setPreview(this.drawing.start, p, this.drawing.thickness);
+      return;
+    }
     if (this._drag && event.pointerId === this._drag.pointerId) {
       const p = this._floorPoint(event);
       if (!p) return;
-      const { item, offsetX, offsetZ } = this._drag;
-      this.furniture.setPosition(item, p.x + offsetX, p.z + offsetZ, this.room);
-      this._drag.moved = true;
+      const d = this._drag;
+      if (d.wall) {
+        if (!d.startPoint) return;
+        // Déplacement aimanté tous les 5 cm
+        const dx = Math.round((p.x - d.startPoint.x) / 0.05) * 0.05;
+        const dz = Math.round((p.z - d.startPoint.z) / 0.05) * 0.05;
+        this.walls.translate(d.target, d.startEnds, dx, dz);
+      } else {
+        this.furniture.setPosition(d.target, p.x + d.offsetX, p.z + d.offsetZ, this.room);
+      }
+      d.moved = true;
       return;
     }
-    // Survol à la souris : curseur « main » au-dessus d'un meuble
+    // Survol à la souris : curseur « main » au-dessus d'un meuble ou d'un mur
     if (this.enabled && event.pointerType === 'mouse' && event.buttons === 0) {
-      this.domElement.style.cursor = this._pickFurniture(event) ? 'pointer' : '';
+      this.domElement.style.cursor = this._pick(event) ? 'pointer' : '';
     }
   }
 
   _onPointerUp(event) {
     if (this._drag && event.pointerId === this._drag.pointerId) {
-      const { moved } = this._drag;
+      const { moved, wall, target } = this._drag;
       this._drag = null;
       if (this.domElement.hasPointerCapture(event.pointerId))
         this.domElement.releasePointerCapture(event.pointerId);
       this.cameras.lock(false);
       this.domElement.style.cursor = 'pointer';
-      if (moved) this.onChange();
+      if (moved) {
+        if (wall) this.walls.refresh(); // recalcule les ouvertures et la cote
+        if (wall) this.walls.select(target);
+        this.onChange();
+      }
       return;
     }
     if (this._down && event.pointerId === this._down.pointerId) {
       const distance = Math.hypot(event.clientX - this._down.x, event.clientY - this._down.y);
-      if (distance < 5) this.select(null); // simple clic (pas une rotation de caméra)
+      const wasDraw = this._down.draw;
       this._down = null;
+      if (distance >= 5) return; // c'était un déplacement de la vue
+      if (wasDraw && this.drawing) {
+        const p = this._drawPoint(event);
+        if (!p) return;
+        const { start, thickness } = this.drawing;
+        if (start) {
+          const created = this.walls.add(start, p, thickness);
+          if (created) this.onChange();
+          else return; // segment trop court (ex. second clic d'un double-clic)
+        }
+        this.drawing.start = p; // le mur suivant part de ce point
+      } else if (!wasDraw) {
+        this.select(null); // simple clic (pas une rotation de caméra)
+      }
     }
   }
 
@@ -411,6 +524,13 @@ export class InteractionController {
     // Pas de raccourci pendant la saisie dans un champ
     if (event.target.closest?.('input, textarea, select, [contenteditable="true"]')) return;
     if (event.ctrlKey || event.metaKey || event.altKey || !this.enabled) return;
+
+    if (this.drawing && event.key === 'Escape') {
+      // Premier Échap : fin de la suite de murs ; second : sortie de l'outil
+      if (this.drawing.start) this._endChain();
+      else this.stopDrawing();
+      return;
+    }
 
     switch (event.key) {
       case 'r':

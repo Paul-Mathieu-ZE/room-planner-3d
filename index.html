@@ -64,6 +64,20 @@
           <p id="photo-status" class="hint" hidden></p>
         </section>
 
+        <!-- Murs intérieurs -->
+        <section class="panel">
+          <h2>Murs</h2>
+          <label class="field">
+            <span>Épaisseur des nouveaux murs</span>
+            <select id="wall-thickness"></select>
+          </label>
+          <button id="btn-draw-walls" class="btn btn-primary btn-block" type="button">Dessiner des murs</button>
+          <p class="hint">
+            Clic : poser un angle · Double-clic, clic droit ou <kbd>Échap</kbd> : terminer · <kbd>Maj</kbd> :
+            sans aimantation
+          </p>
+        </section>
+
         <!-- Bibliothèque de meubles (remplie par ui.js) -->
         <section class="panel">
           <h2>Meubles</h2>
@@ -74,10 +88,23 @@
         <section class="panel">
           <h2>Sélection</h2>
           <p id="selection-info" class="hint">Aucun meuble sélectionné. Cliquez sur un meuble dans la scène.</p>
-          <label id="partition-field" class="field field-inline" hidden>
-            <span>Longueur de la cloison (m)</span>
-            <input id="partition-length" type="number" step="0.05" inputmode="decimal" />
-          </label>
+          <div id="wall-editor" class="wall-editor" hidden>
+            <div class="field-grid two">
+              <label class="field">
+                <span>Longueur (m)</span>
+                <input id="wall-length" type="number" step="0.05" min="0.2" inputmode="decimal" />
+              </label>
+              <label class="field">
+                <span>Épaisseur</span>
+                <select id="wall-selected-thickness"></select>
+              </label>
+            </div>
+            <div class="btn-row">
+              <button id="btn-wall-door" class="btn" type="button">+ Porte</button>
+              <button id="btn-wall-window" class="btn" type="button">+ Fenêtre</button>
+            </div>
+            <ul id="wall-opening-list" class="opening-list"></ul>
+          </div>
           <div class="btn-row">
             <button id="btn-rotate" class="btn" type="button" disabled>Pivoter 90° <kbd>R</kbd></button>
             <button id="btn-delete" class="btn btn-danger" type="button" disabled>Supprimer <kbd>Suppr</kbd></button>

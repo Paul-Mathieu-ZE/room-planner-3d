@@ -108,10 +108,11 @@ const SYMBOLS = {
  * Dessine le plan dans un canvas.
  * @param {import('./room.js').Room} room
  * @param {import('./furniture.js').FurnitureManager} furniture
+ * @param {import('./walls.js').WallManager} walls
  * @param {{maxSize?: number}} [options] taille maximale du dessin en pixels
  * @returns {HTMLCanvasElement}
  */
-export function drawPlan(room, furniture, { maxSize = 2400 } = {}) {
+export function drawPlan(room, furniture, walls, { maxSize = 2400 } = {}) {
   const L = room.length;
   const W = room.width;
   const t = WALL_THICKNESS;
@@ -149,29 +150,27 @@ export function drawPlan(room, furniture, { maxSize = 2400 } = {}) {
   // Ouvertures
   for (const o of room.openings) drawOpening(ctx, o, room, t, px);
 
-  // Cloisons puis mobilier
+  // Mobilier
   for (const item of furniture.items) {
     const { x, z } = item.group.position;
     const { w, d } = item.size;
     ctx.save();
     ctx.translate(x, z);
     ctx.rotate((-item.rotation * Math.PI) / 2); // rotation autour de Y ⇔ rotation inverse dans le plan
-    if (CATALOG[item.type].resizable) {
-      ctx.fillStyle = INK;
-      ctx.fillRect(-w / 2, -d / 2, w, d);
+    ctx.lineWidth = px(1.6);
+    ctx.strokeStyle = '#4a4a4a';
+    if (item.type === 'lampe') {
+      SYMBOLS.lampe(ctx);
     } else {
-      ctx.lineWidth = px(1.6);
-      ctx.strokeStyle = '#4a4a4a';
-      if (item.type === 'lampe') {
-        SYMBOLS.lampe(ctx);
-      } else {
-        strokeRect(ctx, -w / 2, -d / 2, w, d, '#ffffff');
-        ctx.lineWidth = px(1);
-        SYMBOLS[item.type]?.(ctx, item.size);
-      }
+      strokeRect(ctx, -w / 2, -d / 2, w, d, '#ffffff');
+      ctx.lineWidth = px(1);
+      SYMBOLS[item.type]?.(ctx, item.size);
     }
     ctx.restore();
   }
+
+  // Murs intérieurs, par-dessus le mobilier (dessinés dans leur repère : x le long du mur)
+  for (const wall of walls.walls) drawInnerWall(ctx, wall, walls.length(wall), px);
 
   // Noms des meubles (texte toujours horizontal)
   ctx.fillStyle = '#6b6b6b';
@@ -179,7 +178,6 @@ export function drawPlan(room, furniture, { maxSize = 2400 } = {}) {
   ctx.textBaseline = 'middle';
   ctx.font = `${px(Math.max(11, scale * 0.085))}px ${FONT}`;
   for (const item of furniture.items) {
-    if (CATALOG[item.type].resizable) continue;
     const text = CATALOG[item.type].label;
     const tx = item.group.position.x;
     const tz = item.group.position.z + (item.type === 'lampe' ? 0.3 : 0);
@@ -284,6 +282,40 @@ function drawOpening(ctx, o, room, t, px) {
   }
 }
 
+/** Mur intérieur : poché noir, ouvertures, porte avec arc côté droit du sens de tracé. */
+function drawInnerWall(ctx, wall, length, px) {
+  const t = wall.thickness;
+  const half = length / 2 + t / 2;
+  ctx.save();
+  ctx.translate((wall.a.x + wall.b.x) / 2, (wall.a.z + wall.b.z) / 2);
+  ctx.rotate(Math.atan2(wall.b.z - wall.a.z, wall.b.x - wall.a.x));
+  ctx.fillStyle = INK;
+  ctx.fillRect(-half, -t / 2, 2 * half, t);
+  ctx.strokeStyle = INK;
+  for (const o of wall.openings) {
+    const a0 = o.offset - o.width / 2;
+    const a1 = o.offset + o.width / 2;
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(a0, -t / 2 - px(1), o.width, t + px(2));
+    if (o.type === 'window') {
+      ctx.lineWidth = px(1.2);
+      for (const z of [-t / 6, t / 6]) line(ctx, a0, z, a1, z);
+      line(ctx, a0, -t / 2, a0, t / 2);
+      line(ctx, a1, -t / 2, a1, t / 2);
+    } else {
+      // Même convention que la 3D : vantail du côté +z local, charnière en a0
+      const r = o.width - 0.05;
+      ctx.lineWidth = px(2.2);
+      line(ctx, a0, t / 2, a0, t / 2 + r);
+      ctx.lineWidth = px(1);
+      ctx.beginPath();
+      ctx.arc(a0, t / 2, r, Math.PI / 2, 0, true);
+      ctx.stroke();
+    }
+  }
+  ctx.restore();
+}
+
 /** Ligne de cote avec traits obliques aux extrémités, lignes d'attache et valeur. */
 function drawDimension(ctx, x0, z0, x1, z1, text, px, wallFace) {
   const horizontal = z0 === z1;
@@ -370,8 +402,8 @@ function drawTitleBlock(ctx, canvas, room, scale, height) {
 }
 
 /** Génère et télécharge le plan 2D en PNG. */
-export function exportPlanPNG(room, furniture) {
-  const canvas = drawPlan(room, furniture);
+export function exportPlanPNG(room, furniture, walls) {
+  const canvas = drawPlan(room, furniture, walls);
   return new Promise((resolve) => {
     canvas.toBlob((blob) => {
       downloadBlob(blob, `plan-2d-${slugify(room.name)}.png`);

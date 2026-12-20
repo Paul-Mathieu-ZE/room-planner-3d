@@ -25,9 +25,11 @@ export class UI {
    * @param {object} options.roomLimits bornes des dimensions
    * @param {object} options.handlers callbacks fournis par main.js
    */
-  constructor({ catalog, walls, openingTypes, roomLimits, handlers }) {
+  constructor({ catalog, walls, openingTypes, roomLimits, wallTypes, wallManager, handlers }) {
     this.catalog = catalog;
     this.walls = walls;
+    this.wallTypes = wallTypes;
+    this.wallManager = wallManager;
     this.openingTypes = openingTypes;
     this.roomLimits = roomLimits;
     this.h = handlers;
@@ -42,8 +44,14 @@ export class UI {
       viewButtons: [...document.querySelectorAll('[data-view]')],
       photo: $('#btn-photo'),
       photoStatus: $('#photo-status'),
-      partitionField: $('#partition-field'),
-      partitionLength: $('#partition-length'),
+      wallThickness: $('#wall-thickness'),
+      drawWalls: $('#btn-draw-walls'),
+      wallEditor: $('#wall-editor'),
+      wallLength: $('#wall-length'),
+      wallSelectedThickness: $('#wall-selected-thickness'),
+      wallDoor: $('#btn-wall-door'),
+      wallWindow: $('#btn-wall-window'),
+      wallOpenings: $('#wall-opening-list'),
       exportPlan: $('#btn-export-plan'),
       exportView: $('#btn-export-view'),
       recenter: $('#btn-recenter'),
@@ -70,6 +78,7 @@ export class UI {
     this._bindRoomInputs();
     this._buildLibrary();
     this._buildOpeningSelects();
+    this._buildWallSelects();
     this._bindButtons();
   }
 
@@ -144,10 +153,11 @@ export class UI {
     const hasItem = Boolean(item);
     this.el.rotate.disabled = !hasItem;
     this.el.remove.disabled = !hasItem;
-    const resizable = hasItem && this.catalog[item.type].resizable;
-    this.el.partitionField.hidden = !resizable;
-    if (resizable && document.activeElement !== this.el.partitionLength) {
-      this.el.partitionLength.value = String(item.size.w);
+    const isWall = hasItem && this.wallManager.walls.includes(item);
+    this.el.wallEditor.hidden = !isWall;
+    if (isWall) {
+      this._showWall(item);
+      return;
     }
     if (!hasItem) {
       this.el.selectionInfo.textContent = 'Aucun meuble sélectionné. Cliquez sur un meuble dans la scène.';
@@ -158,6 +168,76 @@ export class UI {
     const { w, d, h } = item.size;
     this.el.selectionInfo.textContent = `${def.label} — ${cm(w, d)}, h ${Math.round(h * 100)} cm · ${item.rotation * 90}°`;
     this.el.selectionInfo.classList.add('selected');
+  }
+
+  /* -------------------------------- Murs -------------------------------- */
+
+  _buildWallSelects() {
+    for (const select of [this.el.wallThickness, this.el.wallSelectedThickness]) {
+      for (const [value, label] of Object.entries(this.wallTypes)) select.add(new Option(label, value));
+    }
+    this.el.wallThickness.value = '0.1';
+  }
+
+  /** Affiche le mur sélectionné : longueur, épaisseur et ouvertures. */
+  _showWall(wall) {
+    const length = this.wallManager.length(wall);
+    this.el.selectionInfo.textContent = `Mur — ${fmt(length)} m, épaisseur ${Math.round(wall.thickness * 100)} cm`;
+    this.el.selectionInfo.classList.add('selected');
+    if (document.activeElement !== this.el.wallLength)
+      this.el.wallLength.value = String(Math.round(length * 100) / 100);
+    this.el.wallSelectedThickness.value = String(wall.thickness);
+    this.renderWallOpenings(wall);
+  }
+
+  /** Liste des portes / fenêtres du mur sélectionné, avec un curseur de position. */
+  renderWallOpenings(wall) {
+    const list = this.el.wallOpenings;
+    list.innerHTML = '';
+    const length = this.wallManager.length(wall);
+    for (const o of wall.openings) {
+      const li = document.createElement('li');
+      li.className = 'opening-item';
+      const head = document.createElement('div');
+      head.className = 'opening-head';
+      const title = document.createElement('span');
+      title.textContent = this.openingTypes[o.type].label;
+      const del = document.createElement('button');
+      del.type = 'button';
+      del.className = 'icon-btn';
+      del.title = 'Supprimer';
+      del.setAttribute('aria-label', 'Supprimer');
+      del.textContent = '×';
+      del.addEventListener('click', () => this.h.onWallRemoveOpening(o.id));
+      head.append(title, del);
+
+      const { min, max } = this.wallManager.getOpeningLimits(wall, o.width);
+      const range = document.createElement('input');
+      range.type = 'range';
+      range.min = String(min);
+      range.max = String(max);
+      range.step = '0.01';
+      range.value = String(o.offset);
+      range.disabled = min === max;
+      const pos = document.createElement('small');
+      pos.className = 'opening-pos';
+      const update = () => {
+        pos.textContent = `À ${fmt(Math.max(0, o.offset - o.width / 2 + length / 2))} m du début du mur · largeur ${Math.round(o.width * 100)} cm`;
+      };
+      update();
+      range.addEventListener('input', () => {
+        range.value = String(this.h.onWallMoveOpening(o.id, parseFloat(range.value)));
+        update();
+      });
+      li.append(head, range, pos);
+      list.appendChild(li);
+    }
+  }
+
+  /** État du bouton de dessin des murs. */
+  setDrawing(drawing) {
+    this.el.drawWalls.textContent = drawing ? 'Terminer le dessin' : 'Dessiner des murs';
+    this.el.drawWalls.classList.toggle('active', drawing);
   }
 
   /* -------------------------------- Vue --------------------------------- */
@@ -277,10 +357,21 @@ export class UI {
     this.el.photo.addEventListener('click', () => this.h.onTogglePhoto());
     this.el.exportPlan.addEventListener('click', () => this.h.onExportPlan());
     this.el.exportView.addEventListener('click', () => this.h.onExportView());
-    this.el.partitionLength.addEventListener('change', () => {
-      const value = parseFloat(this.el.partitionLength.value);
-      if (Number.isFinite(value)) this.h.onPartitionLength(value);
+    this.el.drawWalls.addEventListener('click', () =>
+      this.h.onToggleDrawing(parseFloat(this.el.wallThickness.value)),
+    );
+    this.el.wallThickness.addEventListener('change', () =>
+      this.h.onDrawingThickness(parseFloat(this.el.wallThickness.value)),
+    );
+    this.el.wallLength.addEventListener('change', () => {
+      const value = parseFloat(this.el.wallLength.value);
+      if (Number.isFinite(value)) this.h.onWallLength(value);
     });
+    this.el.wallSelectedThickness.addEventListener('change', () =>
+      this.h.onWallThickness(parseFloat(this.el.wallSelectedThickness.value)),
+    );
+    this.el.wallDoor.addEventListener('click', () => this.h.onWallAddOpening('door'));
+    this.el.wallWindow.addEventListener('click', () => this.h.onWallAddOpening('window'));
     this.el.realistic.addEventListener('change', () => this.h.onToggleRealistic(this.el.realistic.checked));
     this.el.rotate.addEventListener('click', () => this.h.onRotate());
     this.el.remove.addEventListener('click', () => this.h.onDelete());

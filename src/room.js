@@ -41,7 +41,7 @@ export const OPENING_MARGIN = 0.05;
 /** Opacité appliquée aux murs situés entre la caméra et l'intérieur de la pièce. */
 const WALL_FADE = 0.15;
 
-const COLORS = {
+export const COLORS = {
   floor: 0xd9c5a3,
   wall: 0xf4f1eb,
   wallTop: 0x4b5563,
@@ -64,7 +64,7 @@ let openingCounter = 0;
 const newOpeningId = () => `ouv-${Date.now().toString(36)}-${(openingCounter++).toString(36)}`;
 
 /** Libère la mémoire GPU (géométries et matériaux) d'un objet et de ses enfants. */
-function disposeObject(root) {
+export function disposeObject(root) {
   root.traverse((obj) => {
     if (obj.geometry) obj.geometry.dispose();
     if (obj.material) {
@@ -78,7 +78,7 @@ function disposeObject(root) {
  * Crée un matériau standard en mémorisant son opacité de base (utile pour la transparence des murs).
  * `surface` indique le type de matière pour le rendu réaliste (voir realism.js).
  */
-function wallMaterial(color, options = {}, surface) {
+export function wallMaterial(color, options = {}, surface) {
   const mat = new THREE.MeshStandardMaterial({ color, roughness: 0.9, metalness: 0, ...options });
   mat.userData.baseOpacity = mat.opacity;
   if (surface) mat.userData.surface = surface;
@@ -86,7 +86,7 @@ function wallMaterial(color, options = {}, surface) {
 }
 
 /** Ajoute une boîte dans le repère local d'un mur (x le long du mur, y vers le haut, z dans l'épaisseur). */
-function addWallBox(parent, materials, x0, x1, y0, y1, depth, z = 0) {
+export function addWallBox(parent, materials, x0, x1, y0, y1, depth, z = 0) {
   if (x1 - x0 < 1e-3 || y1 - y0 < 1e-3) return null;
   const mesh = new THREE.Mesh(new THREE.BoxGeometry(x1 - x0, y1 - y0, depth), materials);
   mesh.position.set((x0 + x1) / 2, (y0 + y1) / 2, z);
@@ -100,7 +100,7 @@ function addWallBox(parent, materials, x0, x1, y0, y1, depth, z = 0) {
 /* -------------------------------------------------------------------------- */
 
 /** Porte : cadre (2 montants + traverse), vantail et poignées des deux côtés. */
-function buildDoor(o, thickness, wallHeight) {
+export function buildDoor(o, thickness, wallHeight) {
   const g = new THREE.Group();
   const frameMat = wallMaterial(COLORS.doorFrame, { roughness: 0.6 }, 'lacquer');
   const leafMat = wallMaterial(COLORS.doorLeaf, { roughness: 0.55 }, 'wood');
@@ -125,7 +125,7 @@ function buildDoor(o, thickness, wallHeight) {
 }
 
 /** Fenêtre : cadre, vitre, meneau central et appui. */
-function buildWindow(o, thickness, wallHeight) {
+export function buildWindow(o, thickness, wallHeight) {
   const g = new THREE.Group();
   const frameMat = wallMaterial(COLORS.windowFrame, { roughness: 0.5 }, 'lacquer');
   const glassMat = wallMaterial(COLORS.glass, {
@@ -159,7 +159,7 @@ function buildWindow(o, thickness, wallHeight) {
  * ou le vitrage de la fenêtre, comme sur un plan d'architecte.
  * @param {number} interior 1 ou -1 : sens de l'intérieur de la pièce selon l'axe z local du mur
  */
-function buildPlanSymbol(o, thickness, wallHeight, interior) {
+export function buildPlanSymbol(o, thickness, wallHeight, interior) {
   const g = new THREE.Group();
   g.name = 'symbole-plan';
   const y = wallHeight + 0.01;
