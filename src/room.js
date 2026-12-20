@@ -45,6 +45,7 @@ const COLORS = {
   floor: 0xd9c5a3,
   wall: 0xf4f1eb,
   wallTop: 0x4b5563,
+  skirting: 0xfafaf9,
   grid: 0x5b4a33,
   doorFrame: 0xe7e5e4,
   doorLeaf: 0xb08968,
@@ -205,6 +206,7 @@ function buildPlanSymbol(o, thickness, wallHeight, interior) {
 export class Room {
   /** @param {THREE.Scene} scene */
   constructor(scene) {
+    this.name = 'Pièce';
     this.length = 5;
     this.width = 4;
     this.height = 2.5;
@@ -219,12 +221,24 @@ export class Room {
     this.labels = []; // cotes affichées en vue de dessus
     this.planSymbols = []; // symboles des portes et fenêtres en vue de dessus
     this.planMode = false;
+    this.photoMode = false;
+    this.eyeMode = false; // plafond visible uniquement en visite
+    this.grid = null;
     this._tmp = new THREE.Vector3();
 
     this.build();
   }
 
   /* ----------------------------- Dimensions ------------------------------ */
+
+  /** Nom de la pièce (affiché sur le plan et dans les exports). */
+  setName(name) {
+    this.name =
+      String(name ?? '')
+        .trim()
+        .slice(0, 40) || 'Pièce';
+    this._updateNameLabel();
+  }
 
   getDimensions() {
     return { length: this.length, width: this.width, height: this.height };
@@ -411,7 +425,30 @@ export class Room {
       }),
     );
     grid.position.y = 0.002;
+    grid.name = 'quadrillage';
+    grid.visible = !this.photoMode;
     this.group.add(grid);
+    this.grid = grid;
+
+    // Plafond : affiché seulement en visite (vue à hauteur d'yeux)
+    const ceiling = new THREE.Mesh(
+      new THREE.PlaneGeometry(L + 2 * WALL_THICKNESS, W + 2 * WALL_THICKNESS),
+      // Légère émission pour imiter la lumière renvoyée par le sol (le soleil ne l'éclaire pas
+      // en temps réel). Coupée en mode photo, où la lumière indirecte est réellement calculée.
+      new THREE.MeshStandardMaterial({
+        color: 0xfbfaf8,
+        roughness: 0.95,
+        emissive: 0xffffff,
+        emissiveIntensity: 0.55,
+      }),
+    );
+    ceiling.rotation.x = Math.PI / 2; // face visible tournée vers le bas
+    ceiling.position.y = this.height;
+    ceiling.receiveShadow = true;
+    ceiling.visible = this.eyeMode;
+    ceiling.name = 'plafond';
+    this.group.add(ceiling);
+    this.ceiling = ceiling;
 
     // Murs
     for (const name of Object.keys(WALLS)) this._createWall(name);
@@ -420,6 +457,20 @@ export class Room {
     const t = WALL_THICKNESS;
     this._addLabel(formatMeters(L), 0, -W / 2 - t - 0.35, false);
     this._addLabel(formatMeters(W), -L / 2 - t - 0.35, 0, true);
+    this.nameLabel = this._addLabel('', 0, 0, false, 'room-label');
+    this._updateNameLabel();
+  }
+
+  _updateNameLabel() {
+    if (!this.nameLabel) return;
+    const surface = (this.length * this.width).toLocaleString('fr-FR', {
+      minimumFractionDigits: 2,
+      maximumFractionDigits: 2,
+    });
+    this.nameLabel.element.innerHTML = '';
+    const strong = document.createElement('strong');
+    strong.textContent = this.name;
+    this.nameLabel.element.append(strong, document.createTextNode(`${surface} m²`));
   }
 
   /** Supprime et libère tous les objets de la pièce. */
@@ -519,6 +570,17 @@ export class Room {
     }
     addWallBox(group, materials, cursor, half, 0, H, t);
 
+    // Plinthes côté intérieur (interrompues au droit des portes)
+    const skirting = wallMaterial(COLORS.skirting, { roughness: 0.4 }, 'lacquer');
+    const inner = this.wallSpan(name) / 2;
+    const z = spec.interior * (t / 2 + 0.006);
+    let start = -inner;
+    for (const o of list.filter((it) => it.type === 'door')) {
+      addWallBox(group, skirting, start, Math.max(start, o.offset - o.width / 2), 0, 0.08, 0.012, z);
+      start = Math.max(start, o.offset + o.width / 2);
+    }
+    addWallBox(group, skirting, start, inner, 0, 0.08, 0.012, z);
+
     this.group.add(group);
     this.walls[name] = {
       group,
@@ -541,9 +603,9 @@ export class Room {
     if (wasTransparent) this._setWallTransparent(name, true);
   }
 
-  _addLabel(text, x, z, vertical) {
+  _addLabel(text, x, z, vertical, className = 'dim-label') {
     const el = document.createElement('div');
-    el.className = 'dim-label';
+    el.className = className;
     el.textContent = text;
     const label = new CSS2DObject(el);
     label.position.set(x, 0, z);
@@ -551,6 +613,7 @@ export class Room {
     label.visible = this.planMode;
     this.group.add(label);
     this.labels.push(label);
+    return label;
   }
 
   /** Affiche (vue de dessus) ou masque (vue 3D) les cotes et les symboles de plan. */
@@ -561,6 +624,34 @@ export class Room {
   }
 
   /* ---------------------------- Transparence ----------------------------- */
+
+  /**
+   * Mode photo (path tracing) : pas de transparence possible, on masque donc complètement
+   * les murs situés entre la caméra et la pièce, ainsi que le quadrillage.
+   * @returns {boolean} true si l'ensemble des murs masqués a changé
+   */
+  setPhotoMode(enabled, camera) {
+    this.photoMode = enabled;
+    if (this.grid) this.grid.visible = !enabled;
+    if (this.ceiling) this.ceiling.material.emissiveIntensity = enabled ? 0 : 0.55;
+    let changed = false;
+    for (const wall of Object.values(this.walls)) {
+      let visible = true;
+      if (enabled && camera) {
+        this._tmp.copy(camera.position).sub(wall.center);
+        visible = this._tmp.dot(wall.normal) <= 0;
+      }
+      if (wall.group.visible !== visible) changed = true;
+      wall.group.visible = visible;
+    }
+    return changed;
+  }
+
+  /** Visite : on affiche le plafond pour se sentir vraiment dans la pièce. */
+  setEyeMode(enabled) {
+    this.eyeMode = enabled;
+    if (this.ceiling) this.ceiling.visible = enabled;
+  }
 
   /** Masque temporairement les murs semi-transparents (calcul de l'occlusion ambiante). */
   setFadedWallsHidden(hidden) {

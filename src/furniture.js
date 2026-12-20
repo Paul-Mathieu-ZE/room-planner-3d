@@ -2,12 +2,14 @@
  * furniture.js — Bibliothèque de meubles et gestion des meubles placés.
  *
  * Chaque meuble est construit en code à partir de formes simples
- * (BoxGeometry, CylinderGeometry) avec des dimensions réalistes en mètres.
+ * (boîtes aux arêtes légèrement arrondies, cylindres) avec des dimensions réalistes en mètres.
+ * Les cloisons sont gérées comme des meubles dont la longueur est réglable.
  * Convention : le modèle est centré sur son emprise au sol,
  * son « avant » est orienté vers +Z (repère local) et sa base est à y = 0.
  */
 import * as THREE from 'three';
 import { CSS2DObject } from 'three/addons/renderers/CSS2DRenderer.js';
+import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 
 const HIGHLIGHT_COLOR = new THREE.Color(0x3b82f6);
 const HIGHLIGHT_INTENSITY = 0.45;
@@ -26,9 +28,14 @@ function material(color, options = {}, surface) {
   return mat;
 }
 
-/** Ajoute une boîte dont la base est posée à la hauteur y. */
-function addBox(parent, mat, w, h, d, x = 0, y = 0, z = 0) {
-  const mesh = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
+/**
+ * Ajoute une boîte dont la base est posée à la hauteur y.
+ * Les arêtes sont arrondies (rayon en mètres) : elles accrochent la lumière comme de vrais objets.
+ */
+function addBox(parent, mat, w, h, d, x = 0, y = 0, z = 0, radius = 0.006) {
+  const r = Math.min(radius, Math.min(w, h, d) / 2 - 0.0005);
+  const geometry = r > 0.001 ? new RoundedBoxGeometry(w, h, d, 3, r) : new THREE.BoxGeometry(w, h, d);
+  const mesh = new THREE.Mesh(geometry, mat);
   mesh.position.set(x, y + h / 2, z);
   mesh.castShadow = true;
   mesh.receiveShadow = true;
@@ -70,9 +77,9 @@ function buildBed() {
 
   for (const x of [-0.74, 0.74]) for (const z of [-0.88, 0.94]) addBox(g, wood, 0.06, 0.1, 0.06, x, 0, z);
   addBox(g, wood, 1.6, 0.2, 1.93, 0, 0.1, 0.035); // sommier
-  addBox(g, linen, 1.54, 0.2, 1.88, 0, 0.3, 0.05); // matelas
-  addBox(g, duvet, 1.58, 0.05, 1.3, 0, 0.48, 0.33); // couette
-  for (const x of [-0.38, 0.38]) addBox(g, linen, 0.62, 0.12, 0.4, x, 0.5, -0.69); // oreillers
+  addBox(g, linen, 1.54, 0.2, 1.88, 0, 0.3, 0.05, 0.05); // matelas
+  addBox(g, duvet, 1.58, 0.05, 1.3, 0, 0.48, 0.33, 0.024); // couette
+  for (const x of [-0.38, 0.38]) addBox(g, linen, 0.62, 0.12, 0.4, x, 0.5, -0.69, 0.055); // oreillers
   addBox(g, wood, 1.6, 1.0, 0.07, 0, 0, -0.965); // tête de lit
   return g;
 }
@@ -86,12 +93,12 @@ function buildSofa() {
 
   for (const x of [-0.92, 0.92])
     for (const z of [-0.37, 0.37]) addCylinder(g, legs, 0.025, 0.02, 0.08, x, 0, z);
-  addBox(g, fabric, 2.0, 0.3, 0.9, 0, 0.08, 0); // base
-  for (const x of [-0.91, 0.91]) addBox(g, fabric, 0.18, 0.3, 0.9, x, 0.38, 0); // accoudoirs
-  addBox(g, fabric, 2.0, 0.45, 0.22, 0, 0.38, -0.34); // dossier
+  addBox(g, fabric, 2.0, 0.3, 0.9, 0, 0.08, 0, 0.03); // base
+  for (const x of [-0.91, 0.91]) addBox(g, fabric, 0.18, 0.3, 0.9, x, 0.38, 0, 0.06); // accoudoirs
+  addBox(g, fabric, 2.0, 0.45, 0.22, 0, 0.38, -0.34, 0.06); // dossier
   const seatWidth = (2.0 - 0.36) / 3;
   for (let i = 0; i < 3; i++) {
-    addBox(g, cushion, seatWidth - 0.01, 0.12, 0.66, -0.82 + seatWidth / 2 + i * seatWidth, 0.38, 0.1); // assises
+    addBox(g, cushion, seatWidth - 0.01, 0.12, 0.66, -0.82 + seatWidth / 2 + i * seatWidth, 0.38, 0.1, 0.045); // assises
   }
   return g;
 }
@@ -102,7 +109,7 @@ function buildTable() {
   const top = material(0xc19a6b, { roughness: 0.55 }, 'wood');
   const legs = material(0xa47551, { roughness: 0.6 }, 'wood');
 
-  addBox(g, top, 1.6, 0.04, 0.9, 0, 0.71, 0);
+  addBox(g, top, 1.6, 0.04, 0.9, 0, 0.71, 0, 0.012);
   for (const x of [-0.7, 0.7]) for (const z of [-0.35, 0.35]) addBox(g, legs, 0.06, 0.71, 0.06, x, 0, z);
   return g;
 }
@@ -115,7 +122,7 @@ function buildChair() {
 
   for (const x of [-0.19, 0.19]) addCylinder(g, wood, 0.018, 0.016, 0.43, x, 0, 0.19); // pieds avant
   for (const x of [-0.195, 0.195]) addBox(g, wood, 0.035, 0.9, 0.035, x, 0, -0.205); // pieds arrière / montants
-  addBox(g, seat, 0.45, 0.04, 0.45, 0, 0.43, 0); // assise
+  addBox(g, seat, 0.45, 0.04, 0.45, 0, 0.43, 0, 0.012); // assise
   addBox(g, wood, 0.36, 0.2, 0.02, 0, 0.64, -0.205); // dossier
   return g;
 }
@@ -179,6 +186,30 @@ function buildLamp() {
   return g;
 }
 
+/** Épaisseur d'une cloison en plaques de plâtre (m). */
+export const PARTITION_THICKNESS = 0.07;
+/** Longueurs admises pour une cloison (m). */
+export const PARTITION_LIMITS = { min: 0.3, max: 30 };
+
+/**
+ * Cloison : panneau pleine hauteur avec plinthes des deux côtés.
+ * Le dessus est foncé, comme les murs, pour se lire comme un trait sur le plan 2D.
+ */
+function buildPartition({ w, d, h }) {
+  const g = new THREE.Group();
+  const side = material(0xf4f1eb, { roughness: 0.9 }, 'plaster');
+  const top = material(0x4b5563, { roughness: 0.9 });
+  const skirting = material(0xfafaf9, { roughness: 0.4 }, 'lacquer');
+
+  const panel = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), [side, side, top, side, side, side]);
+  panel.position.y = h / 2;
+  panel.castShadow = true;
+  panel.receiveShadow = true;
+  g.add(panel);
+  for (const z of [-1, 1]) addBox(g, skirting, w, 0.08, 0.012, 0, 0, z * (d / 2 + 0.006), 0.002);
+  return g;
+}
+
 /**
  * Catalogue des meubles disponibles.
  * size : emprise au sol w (axe X local) × d (axe Z local) et hauteur h, en mètres.
@@ -191,6 +222,12 @@ export const CATALOG = {
   armoire: { label: 'Armoire', size: { w: 1.2, d: 0.6, h: 2.0 }, build: buildWardrobe },
   bureau: { label: 'Bureau', size: { w: 1.2, d: 0.6, h: 0.75 }, build: buildDesk },
   lampe: { label: 'Lampe', size: { w: 0.4, d: 0.4, h: 1.6 }, build: buildLamp },
+  cloison: {
+    label: 'Cloison',
+    size: { w: 2.0, d: PARTITION_THICKNESS, h: 2.5 },
+    build: buildPartition,
+    resizable: true, // longueur réglable, hauteur = hauteur de la pièce
+  },
 };
 
 /* -------------------------------------------------------------------------- */
@@ -206,7 +243,10 @@ export class FurnitureManager {
     this.group.name = 'meubles';
     scene.add(this.group);
 
-    /** @type {Array<{id:number,type:string,rotation:number,group:THREE.Group,label:CSS2DObject}>} */
+    /**
+     * size : dimensions propres à l'objet (identiques au catalogue, sauf pour les cloisons).
+     * @type {Array<{id:number,type:string,rotation:number,size:{w:number,d:number,h:number},group:THREE.Group,model:THREE.Object3D,label:CSS2DObject}>}
+     */
     this.items = [];
     this.selected = null;
     this.labelsVisible = false;
@@ -224,23 +264,22 @@ export class FurnitureManager {
   /**
    * Ajoute un meuble du catalogue.
    * @param {string} type clé du catalogue
-   * @param {{x?:number,z?:number,rotation?:number}} placement position au sol et nombre de quarts de tour
+   * @param {{x?:number,z?:number,rotation?:number,length?:number}} placement position au sol,
+   *   nombre de quarts de tour et, pour une cloison, sa longueur
    * @param {import('./room.js').Room} [room] si fourni, la position est contrainte à la pièce
    */
-  add(type, { x = 0, z = 0, rotation = 0 } = {}, room) {
+  add(type, { x = 0, z = 0, rotation = 0, length } = {}, room) {
     const def = CATALOG[type];
     if (!def) return null;
 
     const group = new THREE.Group();
     group.name = `meuble-${type}`;
-    group.add(def.build());
 
     // Étiquette du nom, affichée en vue de dessus
     const el = document.createElement('div');
     el.className = 'furniture-label';
     el.textContent = def.label;
     const label = new CSS2DObject(el);
-    label.position.set(0, def.size.h + 0.05, 0);
     label.visible = this.labelsVisible;
     group.add(label);
 
@@ -248,9 +287,16 @@ export class FurnitureManager {
       id: ++furnitureCounter,
       type,
       rotation: ((Math.round(rotation) % 4) + 4) % 4,
+      size: { ...def.size },
       group,
+      model: null,
       label,
     };
+    if (def.resizable) {
+      item.size.w = clampLength(length ?? def.size.w);
+      if (room) item.size.h = room.height;
+    }
+    this._buildModel(item);
     group.userData.furnitureId = item.id;
     group.rotation.y = item.rotation * (Math.PI / 2);
     this.group.add(group);
@@ -283,13 +329,21 @@ export class FurnitureManager {
 
   /** Emprise au sol en tenant compte de la rotation (largeur et profondeur échangées à 90° / 270°). */
   footprint(item) {
-    const { w, d } = CATALOG[item.type].size;
+    const { w, d } = item.size;
     return item.rotation % 2 === 0 ? { w, d } : { w: d, d: w };
   }
 
   /** Place un meuble en le gardant à l'intérieur de la pièce. */
   setPosition(item, x, z, room) {
     let pos = { x, z };
+    if (room && CATALOG[item.type].resizable) {
+      // Une cloison ne peut pas être plus longue que la pièce dans sa direction
+      const available = item.rotation % 2 === 0 ? room.length : room.width;
+      if (item.size.w > available) {
+        item.size.w = clampLength(available);
+        this._buildModel(item);
+      }
+    }
     if (room) {
       const { w, d } = this.footprint(item);
       pos = room.clampPosition(x, z, w, d);
@@ -308,6 +362,43 @@ export class FurnitureManager {
   clampAll(room) {
     for (const item of this.items) this.setPosition(item, item.group.position.x, item.group.position.z, room);
   }
+
+  /* ------------------------------ Cloisons ------------------------------ */
+
+  /** Change la longueur d'une cloison et la garde dans la pièce. */
+  setPartitionLength(item, length, room) {
+    if (!CATALOG[item.type].resizable) return;
+    item.size.w = clampLength(length);
+    this._buildModel(item);
+    this.setPosition(item, item.group.position.x, item.group.position.z, room);
+  }
+
+  /** Recale la hauteur des cloisons sur celle de la pièce (après un changement de hauteur). */
+  updatePartitions(room) {
+    for (const item of this.items) {
+      if (CATALOG[item.type].resizable && item.size.h !== room.height) {
+        item.size.h = room.height;
+        this._buildModel(item);
+      }
+    }
+  }
+
+  /** (Re)construit le modèle 3D d'un objet à partir de ses dimensions. */
+  _buildModel(item) {
+    if (item.model) {
+      item.group.remove(item.model);
+      disposeObject(item.model);
+    }
+    item.model = CATALOG[item.type].build(item.size);
+    item.group.add(item.model);
+    item.label.position.set(0, item.size.h + 0.05, 0);
+    if (this.selected === item) {
+      setHighlight(item.group, true);
+      this.update();
+    }
+  }
+
+  /* ------------------------------ Placement ----------------------------- */
 
   /** Cherche un emplacement libre, le plus proche possible du centre de la pièce. */
   findFreeSpot(type, room) {
@@ -361,6 +452,7 @@ export class FurnitureManager {
       x: it.group.position.x,
       z: it.group.position.z,
       rotation: it.rotation,
+      ...(CATALOG[it.type].resizable ? { length: it.size.w } : {}),
     }));
   }
 }
@@ -368,18 +460,27 @@ export class FurnitureManager {
 /** Active / désactive la surbrillance (teinte émissive bleue) d'un meuble. */
 function setHighlight(group, on) {
   group.traverse((obj) => {
-    if (!obj.isMesh || !obj.material.emissive) return;
-    const m = obj.material;
-    if (m.userData.baseEmissive === undefined) {
-      m.userData.baseEmissive = m.emissive.getHex();
-      m.userData.baseEmissiveIntensity = m.emissiveIntensity;
-    }
-    if (on) {
-      m.emissive.copy(HIGHLIGHT_COLOR);
-      m.emissiveIntensity = HIGHLIGHT_INTENSITY;
-    } else {
-      m.emissive.setHex(m.userData.baseEmissive);
-      m.emissiveIntensity = m.userData.baseEmissiveIntensity;
+    if (!obj.isMesh) return;
+    const materials = Array.isArray(obj.material) ? obj.material : [obj.material];
+    for (const m of materials) {
+      if (!m.emissive) continue;
+      if (m.userData.baseEmissive === undefined) {
+        m.userData.baseEmissive = m.emissive.getHex();
+        m.userData.baseEmissiveIntensity = m.emissiveIntensity;
+      }
+      if (on) {
+        m.emissive.copy(HIGHLIGHT_COLOR);
+        m.emissiveIntensity = HIGHLIGHT_INTENSITY;
+      } else {
+        m.emissive.setHex(m.userData.baseEmissive);
+        m.emissiveIntensity = m.userData.baseEmissiveIntensity;
+      }
     }
   });
+}
+
+/** Borne la longueur d'une cloison (arrondie au centimètre). */
+function clampLength(length) {
+  const value = Number.isFinite(length) ? length : CATALOG.cloison.size.w;
+  return Math.round(Math.min(PARTITION_LIMITS.max, Math.max(PARTITION_LIMITS.min, value)) * 100) / 100;
 }

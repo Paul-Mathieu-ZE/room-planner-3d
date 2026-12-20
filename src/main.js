@@ -10,6 +10,8 @@ import { FurnitureManager, CATALOG } from './furniture.js';
 import { CameraController, InteractionController } from './controls.js';
 import { UI } from './ui.js';
 import { RealismController } from './realism.js';
+import { PhotoRenderer } from './photo.js';
+import { exportPlanPNG, downloadBlob, slugify } from './export.js';
 import {
   PLAN_VERSION,
   createAutoSaver,
@@ -28,7 +30,7 @@ import {
 /** Chambre d'exemple affichée au tout premier lancement. */
 const EXAMPLE_PLAN = {
   version: PLAN_VERSION,
-  room: { length: 5, width: 4, height: 2.5 },
+  room: { name: 'Chambre', length: 5, width: 4, height: 2.5 },
   openings: [
     { type: 'window', wall: 'nord', offset: 1.0 },
     { type: 'door', wall: 'ouest', offset: 1.2 },
@@ -117,12 +119,34 @@ const room = new Room(scene);
 const furniture = new FurnitureManager(scene);
 const cameras = new CameraController(renderer.domElement);
 const realism = new RealismController({ renderer, scene, ambient, sun, room });
+const photo = new PhotoRenderer({
+  container: viewport,
+  scene,
+  sun,
+  ambient,
+  room,
+  onProgress: ({ stage, samples }) => {
+    const text = {
+      loading: 'Chargement du moteur de rendu…',
+      building: 'Préparation de la scène…',
+      compiling: 'Compilation des shaders (10 à 30 s la première fois)…',
+      denoising: 'Débruitage…',
+    }[stage];
+    ui.setPhotoState({
+      active: true,
+      text:
+        text ??
+        `Calcul en cours : ${Math.round(samples ?? 0)} échantillons par pixel. L'image s'affine tant que la caméra ne bouge pas.`,
+    });
+  },
+});
+let photoStarting = false;
 
 /** Plan courant, prêt à être sérialisé. */
 function buildPlan() {
   return {
     version: PLAN_VERSION,
-    room: room.getDimensions(),
+    room: { name: room.name, ...room.getDimensions() },
     openings: room.openingsToJSON(),
     furniture: furniture.toJSON(),
   };
@@ -146,11 +170,13 @@ const ui = new UI({
   roomLimits: ROOM_LIMITS,
   handlers: {
     onRoomChange(partial) {
+      stopPhoto();
       room.setDimensions({ ...room.getDimensions(), ...partial });
       afterRoomGeometryChange();
       autosave.schedule();
     },
     onAddFurniture(type) {
+      stopPhoto();
       const spot = furniture.findFreeSpot(type, room);
       const item = furniture.add(type, spot, room);
       interaction.select(item);
@@ -158,16 +184,44 @@ const ui = new UI({
     },
     onRotate: () => interaction.rotateSelected(),
     onDelete: () => interaction.deleteSelected(),
-    onToggleView() {
-      cameras.toggleMode();
+    onRenameRoom(name) {
+      room.setName(name);
+      autosave.schedule();
+    },
+    onSetView(mode) {
+      if (mode === 'top') stopPhoto(); // le path tracing n'a de sens qu'en perspective
+      cameras.setMode(mode);
       applyViewMode();
+      if (photo.active) photo.setCamera(cameras.camera);
     },
     onRecenter: () => cameras.fit(),
+    onTogglePhoto() {
+      if (photo.active || photoStarting) stopPhoto();
+      else startPhoto();
+    },
+    onPartitionLength(length) {
+      stopPhoto();
+      if (!furniture.selected) return;
+      furniture.setPartitionLength(furniture.selected, length, room);
+      ui.setSelection(furniture.selected);
+      autosave.schedule();
+    },
+    onExportPlan() {
+      exportPlanPNG(room, furniture).then(() => ui.toast('Plan 2D exporté en PNG.', 'success'));
+    },
+    async onExportView() {
+      const blob = photo.active ? await photo.captureImage() : await captureView();
+      const name = { '3d': 'vue-3d', top: 'vue-dessus', eye: 'vue-interieure' }[cameras.mode];
+      downloadBlob(blob, `${name}-${slugify(room.name)}${photo.active ? '-photo' : ''}.png`);
+      ui.toast('Image exportée en PNG.', 'success');
+    },
     onToggleRealistic(enabled) {
+      stopPhoto();
       realism.setEnabled(enabled);
       savePreference('realistic', enabled);
     },
     onAddOpening(type, wall) {
+      stopPhoto();
       const opening = room.addOpening(type, wall);
       if (!opening) {
         ui.toast(`Pas assez de place sur le mur ${WALLS[wall].label}.`, 'error');
@@ -177,11 +231,13 @@ const ui = new UI({
       autosave.schedule();
     },
     onMoveOpening(id, offset) {
+      stopPhoto();
       const applied = room.moveOpening(id, offset);
       autosave.schedule();
       return applied;
     },
     onRemoveOpening(id) {
+      stopPhoto();
       room.removeOpening(id);
       ui.renderOpenings(room);
       autosave.schedule();
@@ -191,6 +247,7 @@ const ui = new UI({
       ui.toast('Plan exporté en JSON.', 'success');
     },
     async onImport(file) {
+      stopPhoto();
       try {
         applyPlan(await readPlanFromFile(file));
         autosave.schedule();
@@ -200,6 +257,7 @@ const ui = new UI({
       }
     },
     onReset() {
+      stopPhoto();
       if (!window.confirm('Créer un nouveau plan vide ? Le plan actuel sera remplacé.')) return;
       applyPlan(validatePlan(EMPTY_PLAN));
       autosave.schedule();
@@ -224,10 +282,12 @@ const interaction = new InteractionController({
 
 /** À appeler après tout changement de dimensions de la pièce. */
 function afterRoomGeometryChange() {
+  furniture.updatePartitions(room); // les cloisons suivent la hauteur sous plafond
   furniture.clampAll(room);
   cameras.setRoomSize(room.getDimensions());
   fitSunToRoom();
   ui.setRoomDimensions(room.getDimensions());
+  ui.setRoomName(room.name);
   ui.renderOpenings(room);
   ui.setSelection(furniture.selected);
 }
@@ -236,6 +296,7 @@ function afterRoomGeometryChange() {
 function applyViewMode() {
   const top = cameras.mode === 'top';
   room.setPlanMode(top);
+  room.setEyeMode(cameras.mode === 'eye');
   furniture.setLabelsVisible(top);
   ui.setViewMode(cameras.mode);
 }
@@ -243,12 +304,62 @@ function applyViewMode() {
 /** Remplace entièrement le plan courant (chargement, import, réinitialisation). */
 function applyPlan(plan) {
   interaction.select(null);
+  room.setName(plan.room.name);
   room.setDimensions(plan.room);
   room.setOpenings(plan.openings);
   furniture.clear();
   for (const f of plan.furniture) furniture.add(f.type, f, room);
   afterRoomGeometryChange();
   cameras.fitAll();
+}
+
+/* -------------------------------------------------------------------------- */
+/*  Rendu photo et capture d'image                                            */
+/* -------------------------------------------------------------------------- */
+
+async function startPhoto() {
+  if (cameras.mode === 'top') {
+    cameras.setMode('3d');
+    applyViewMode();
+  }
+  interaction.select(null);
+  interaction.enabled = false; // pas d'édition pendant le calcul
+  if (!realism.enabled) {
+    // Les textures du rendu réaliste servent aussi au path tracing
+    realism.setEnabled(true);
+    ui.setRealistic(true);
+    savePreference('realistic', true);
+  }
+  realism.sync();
+  photoStarting = true;
+  ui.setPhotoState({ active: true, text: 'Chargement du moteur de rendu…' });
+  try {
+    await photo.start(cameras.camera, viewport.clientWidth, viewport.clientHeight);
+  } catch (error) {
+    stopPhoto();
+    ui.toast(error.message, 'error');
+  } finally {
+    photoStarting = false;
+  }
+}
+
+function stopPhoto() {
+  if (!photo.active && !photoStarting) return;
+  photo.stop();
+  photoStarting = false;
+  interaction.enabled = true;
+  ui.setPhotoState({ active: false });
+}
+
+// L'image photo recommence à s'affiner dès que la caméra bouge
+for (const controls of cameras.allControls) controls.addEventListener('change', () => photo.cameraChanged());
+
+/** Capture de la vue temps réel : faite juste après le rendu de l'image suivante. */
+let pendingCapture = null;
+function captureView() {
+  return new Promise((resolve) => {
+    pendingCapture = resolve;
+  });
 }
 
 /* -------------------------------------------------------------------------- */
@@ -262,17 +373,27 @@ function resize() {
   labelRenderer.setSize(w, h);
   cameras.resize(w, h);
   realism.resize(w, h);
+  photo.resize(w, h);
 }
 new ResizeObserver(resize).observe(viewport);
 resize();
 
 function render() {
   cameras.update();
+  if (photo.active) {
+    photo.render();
+    return;
+  }
   room.updateWallTransparency(cameras.camera, cameras.mode === '3d');
   furniture.update();
   realism.sync(); // textures des meubles ou murs créés depuis l'image précédente
   realism.render(cameras.camera);
   labelRenderer.render(scene, cameras.camera);
+  if (pendingCapture) {
+    // Lecture du canvas dans la même tâche que le rendu (sinon l'image est vide)
+    renderer.domElement.toBlob(pendingCapture, 'image/png');
+    pendingCapture = null;
+  }
 }
 
 /* -------------------------------------------------------------------------- */
@@ -300,6 +421,7 @@ if (import.meta.env.DEV) {
     interaction,
     renderer,
     realism,
+    photo,
     render,
     buildPlan,
   };

@@ -23,6 +23,10 @@ Développée en **JavaScript** avec **[Three.js](https://threejs.org/)** et **[V
 | :---: | :---: |
 | ![Meuble sélectionné](docs/screenshots/edition.png) | ![Rendu réaliste](docs/screenshots/rendu-realiste.png) |
 
+| Visite à hauteur d'yeux | Export du plan 2D |
+| :---: | :---: |
+| ![Visite](docs/screenshots/visite.png) | ![Plan 2D exporté](docs/screenshots/export-plan-2d.png) |
+
 ---
 
 ## Fonctionnalités
@@ -35,7 +39,7 @@ Développée en **JavaScript** avec **[Three.js](https://threejs.org/)** et **[V
 
 ### Navigation
 - **OrbitControls** : rotation (clic gauche), déplacement (clic droit), zoom (molette).
-- Bouton pour basculer entre la **vue 3D** (perspective) et la **vue de dessus** (plan 2D orthographique avec cotes, noms des meubles, symboles de portes et fenêtres, indicateur du nord).
+- Trois vues : **3D** (orbite autour de la pièce), **Plan 2D** (vue de dessus orthographique avec cotes, nom et surface, symboles de portes et fenêtres, nord) et **Visite** (à hauteur d'yeux, 1,60 m, avec plafond : on regarde autour en glissant la souris et on marche avec Z Q S D, les flèches ou la molette).
 - Bouton **Recentrer** pour recadrer la vue sur la pièce.
 
 ### Rendu réaliste
@@ -44,6 +48,12 @@ Un interrupteur **Rendu réaliste** (mémorisé dans le navigateur) active :
 - un **éclairage d'environnement** (`RoomEnvironment` + PMREM) pour les reflets sur le métal et les surfaces laquées ;
 - le **tone mapping** « Neutral » et des ombres plus douces ;
 - l'**occlusion ambiante** (`GTAOPass`) en vue 3D : coins, pieds de meubles et zones de contact s'assombrissent naturellement.
+
+### Rendu photo (path tracing)
+Le bouton **Rendu photo** calcule une image photoréaliste par lancer de rayons avec [three-gpu-pathtracer](https://github.com/gkjohnson/three-gpu-pathtracer) : lumière qui rebondit sur les murs et le sol, ombres douces exactes, reflets, éclairage par le ciel et par la lampe. L'image s'affine tant que la caméra ne bouge pas, en vue 3D comme en visite.
+- Nécessite **WebGPU** (Chrome ou Edge à jour) et une vraie carte graphique.
+- Le moteur n'est chargé qu'au premier clic (fichiers séparés dans le build).
+- L'édition est suspendue pendant le calcul ; toute modification arrête le rendu photo.
 
 ### Bibliothèque de meubles
 Tous les meubles sont modélisés en code à partir de formes simples (`BoxGeometry`, `CylinderGeometry`) avec des dimensions réalistes :
@@ -57,6 +67,14 @@ Tous les meubles sont modélisés en code à partir de formes simples (`BoxGeome
 | Armoire 2 portes | 120 × 60 × 200 cm |
 | Bureau avec caisson | 120 × 60 × 75 cm |
 | Lampadaire (avec lumière) | 40 × 40 × 160 cm |
+| **Cloison** | longueur réglable × 7 cm × hauteur de la pièce |
+
+Les arêtes des meubles sont légèrement arrondies et les murs ont des plinthes, ce qui rend les volumes plus crédibles.
+
+### Cloisons
+- Ajout depuis la bibliothèque, déplacement et rotation comme un meuble.
+- **Longueur réglable** dans le panneau « Sélection » (limitée à la taille de la pièce).
+- Hauteur toujours égale à la hauteur sous plafond ; dessinées comme des murs sur le plan.
 
 ### Édition
 - **Clic** sur un meuble pour le sélectionner (surbrillance bleue + boîte englobante).
@@ -69,6 +87,10 @@ Tous les meubles sont modélisés en code à partir de formes simples (`BoxGeome
 - Ajout d'une **porte** (90 × 204 cm) ou d'une **fenêtre** (120 × 115 cm, allège à 90 cm) sur le mur choisi (nord, sud, est, ouest).
 - Curseur pour déplacer chaque ouverture le long de son mur, sans chevauchement ni dépassement des angles.
 - Les murs sont reconstruits avec de vraies ouvertures (trumeaux, allège, linteau).
+
+### Exports
+- **Plan 2D (PNG)** : plan d'architecte en haute résolution (murs pochés, portes avec arc d'ouverture, fenêtres, mobilier symbolisé, cotes, nom et surface de la pièce, nord, échelle graphique et cartouche).
+- **Vue actuelle (PNG)** : capture de la vue affichée, par exemple la **vue intérieure** en mode Visite, ou l'image photoréaliste en mode photo.
 
 ### Sauvegarde
 - **Sauvegarde automatique** dans le `localStorage` du navigateur, restaurée au chargement.
@@ -93,6 +115,8 @@ Tous les meubles sont modélisés en code à partir de formes simples (`BoxGeome
 | Pivoter de 90° | `R` |
 | Supprimer | `Suppr` (ou `Retour arrière` sur Mac) |
 | Désélectionner | `Échap` ou clic dans le vide |
+| Marcher (vue Visite) | `Z` `Q` `S` `D`, flèches ou molette |
+| Regarder autour (vue Visite) | Clic gauche + glisser |
 
 ---
 
@@ -154,6 +178,8 @@ room-planner-3d/
 │   ├── ui.js                      # Panneau latéral et notifications
 │   ├── storage.js                 # localStorage, export / import JSON, validation
 │   ├── realism.js                 # Rendu réaliste : textures, environnement, occlusion ambiante
+│   ├── photo.js                   # Rendu photo par path tracing (WebGPU)
+│   ├── export.js                  # Export du plan 2D d'architecte et des vues en PNG
 │   └── style.css                  # Styles de l'interface
 ├── index.html
 ├── package.json
@@ -166,14 +192,15 @@ room-planner-3d/
 ```json
 {
   "version": 1,
-  "room": { "length": 5, "width": 4, "height": 2.5 },
+  "room": { "name": "Chambre", "length": 5, "width": 4, "height": 2.5 },
   "openings": [
     { "type": "window", "wall": "nord", "offset": 1, "width": 1.2, "height": 1.15, "sill": 0.9 },
     { "type": "door", "wall": "ouest", "offset": 1.2, "width": 0.9, "height": 2.04, "sill": 0 }
   ],
   "furniture": [
     { "type": "lit", "x": -1.45, "z": -1, "rotation": 0 },
-    { "type": "armoire", "x": 2.2, "z": 0.9, "rotation": 3 }
+    { "type": "armoire", "x": 2.2, "z": 0.9, "rotation": 3 },
+    { "type": "cloison", "x": 0.6, "z": 0.5, "rotation": 0, "length": 2.4 }
   ]
 }
 ```
@@ -181,13 +208,15 @@ room-planner-3d/
 - Les distances sont en **mètres**, l'origine est au **centre de la pièce** ; `x` va d'ouest en est, `z` du nord au sud.
 - `offset` : position du centre de l'ouverture par rapport au milieu du mur.
 - `rotation` : nombre de quarts de tour (0 à 3).
-- Types de meubles : `lit`, `canape`, `table`, `chaise`, `armoire`, `bureau`, `lampe`.
+- `length` : longueur d'une cloison (m).
+- Types : `lit`, `canape`, `table`, `chaise`, `armoire`, `bureau`, `lampe`, `cloison`.
 
 ---
 
 ## Technologies
 
 - [Three.js](https://threejs.org/) — rendu WebGL, `OrbitControls`, `CSS2DRenderer`, `EffectComposer` + `GTAOPass`
+- [three-gpu-pathtracer](https://github.com/gkjohnson/three-gpu-pathtracer) — path tracing WebGPU (mode photo)
 - [Vite](https://vite.dev/) — serveur de développement et build
 - [GitHub Actions](https://docs.github.com/actions) + [GitHub Pages](https://pages.github.com/) — déploiement continu
 

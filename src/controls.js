@@ -1,8 +1,10 @@
 /**
  * controls.js — Caméras, navigation (OrbitControls) et édition à la souris.
  *
- *  - CameraController : caméra perspective (vue 3D) et orthographique (plan 2D),
- *    chacune pilotée par ses propres OrbitControls.
+ *  - CameraController : trois vues, chacune pilotée par ses propres OrbitControls :
+ *      '3d'  : perspective en orbite autour de la pièce ;
+ *      'top' : orthographique vue de dessus (plan 2D) ;
+ *      'eye' : visite à hauteur d'yeux (1,60 m), comme si l'on était dans la pièce.
  *  - InteractionController : sélection par clic (raycasting), glisser-déposer
  *    sur le sol, rotation (R), suppression (Suppr) et désélection (Échap).
  */
@@ -16,7 +18,10 @@ import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 export class CameraController {
   /** @param {HTMLElement} domElement canvas du renderer */
   constructor(domElement) {
-    this.mode = '3d'; // '3d' ou 'top'
+    this.mode = '3d'; // '3d', 'top' ou 'eye'
+    this.domElement = domElement;
+    this.keys = new Set(); // touches de déplacement enfoncées (vue visite)
+    this._lastTime = performance.now();
     this.aspect = 1;
     this.roomSize = { length: 5, width: 4, height: 2.5 };
 
@@ -48,28 +53,58 @@ export class CameraController {
     this.orbitTop.touches = { ONE: THREE.TOUCH.PAN, TWO: THREE.TOUCH.DOLLY_PAN };
     this.orbitTop.enabled = false;
 
+    // Visite : la caméra tourne autour d'une cible placée à 1 cm devant elle,
+    // ce qui revient à tourner la tête. On avance avec ZQSD / flèches / molette.
+    this.eye = new THREE.PerspectiveCamera(65, 1, 0.05, 300);
+    this.orbitEye = new OrbitControls(this.eye, domElement);
+    Object.assign(this.orbitEye, {
+      enableZoom: false,
+      enablePan: false,
+      enableDamping: true,
+      dampingFactor: 0.12,
+      rotateSpeed: -0.35, // sens inversé : on « attrape » le décor
+      minPolarAngle: Math.PI * 0.12,
+      maxPolarAngle: Math.PI * 0.88,
+    });
+    this.orbitEye.enabled = false;
+
+    window.addEventListener('keydown', (e) => this._onKey(e, true));
+    window.addEventListener('keyup', (e) => this._onKey(e, false));
+    window.addEventListener('blur', () => this.keys.clear());
+    domElement.addEventListener(
+      'wheel',
+      (e) => {
+        if (this.mode !== 'eye') return;
+        e.preventDefault();
+        this._walk(-Math.sign(e.deltaY) * 0.25, 0);
+      },
+      { passive: false },
+    );
+
     this.fitAll();
   }
 
   /** Caméra active. */
   get camera() {
-    return this.mode === '3d' ? this.perspective : this.ortho;
+    return { '3d': this.perspective, top: this.ortho, eye: this.eye }[this.mode];
   }
 
   /** OrbitControls actifs. */
   get controls() {
-    return this.mode === '3d' ? this.orbit3D : this.orbitTop;
+    return { '3d': this.orbit3D, top: this.orbitTop, eye: this.orbitEye }[this.mode];
+  }
+
+  /** Les trois OrbitControls (pour écouter leurs événements « change »). */
+  get allControls() {
+    return [this.orbit3D, this.orbitTop, this.orbitEye];
   }
 
   setMode(mode) {
-    this.mode = mode === 'top' ? 'top' : '3d';
+    this.mode = ['3d', 'top', 'eye'].includes(mode) ? mode : '3d';
     this.orbit3D.enabled = this.mode === '3d';
     this.orbitTop.enabled = this.mode === 'top';
-  }
-
-  toggleMode() {
-    this.setMode(this.mode === '3d' ? 'top' : '3d');
-    return this.mode;
+    this.orbitEye.enabled = this.mode === 'eye';
+    this.keys.clear();
   }
 
   /** Bloque la navigation pendant le déplacement d'un meuble. */
@@ -86,25 +121,99 @@ export class CameraController {
   /** Recadre la vue active sur la pièce. */
   fit() {
     if (this.mode === '3d') this._fit3D();
-    else this._fitTop();
+    else if (this.mode === 'top') this._fitTop();
+    else this._fitEye();
   }
 
-  /** Recadre les deux vues. */
+  /** Recadre toutes les vues. */
   fitAll() {
     this._fit3D();
     this._fitTop();
+    this._fitEye();
   }
 
   resize(width, height) {
     this.aspect = width / Math.max(1, height);
-    this.perspective.aspect = this.aspect;
-    this.perspective.updateProjectionMatrix();
+    for (const camera of [this.perspective, this.eye]) {
+      camera.aspect = this.aspect;
+      camera.updateProjectionMatrix();
+    }
     this._updateOrthoFrustum();
   }
 
   /** À appeler à chaque image (amortissement des mouvements). */
   update() {
+    const now = performance.now();
+    const dt = Math.min(0.1, (now - this._lastTime) / 1000);
+    this._lastTime = now;
+    if (this.mode === 'eye' && this.keys.size) {
+      const speed = 1.4 * dt; // vitesse de marche : 1,4 m/s
+      const k = this.keys;
+      const forward = (k.has('forward') ? 1 : 0) - (k.has('back') ? 1 : 0);
+      const right = (k.has('right') ? 1 : 0) - (k.has('left') ? 1 : 0);
+      if (forward || right) this._walk(forward * speed, right * speed);
+    }
     this.controls.update();
+  }
+
+  /** Place le visiteur côté sud de la pièce, regard vers le centre. */
+  _fitEye() {
+    const { width: W } = this.roomSize;
+    this.eye.position.set(0, 1.6, Math.max(0, W / 2 - 0.5));
+    this._lookFrom(new THREE.Vector3(0, 1.45, 0));
+  }
+
+  /** Oriente la caméra de visite vers un point (la cible reste à 1 cm devant les yeux). */
+  _lookFrom(point) {
+    const dir = point.clone().sub(this.eye.position);
+    if (dir.lengthSq() < 1e-6) dir.set(0, 0, -1);
+    this.orbitEye.target.copy(this.eye.position).addScaledVector(dir.normalize(), 0.01);
+    this.orbitEye.update();
+  }
+
+  /** Avance / se décale dans le plan du sol en restant dans la pièce. */
+  _walk(forward, right) {
+    const dir = new THREE.Vector3();
+    this.eye.getWorldDirection(dir);
+    dir.y = 0;
+    if (dir.lengthSq() < 1e-6) return;
+    dir.normalize();
+    const side = new THREE.Vector3(-dir.z, 0, dir.x);
+    const move = dir.multiplyScalar(forward).addScaledVector(side, right);
+    const { length: L, width: W } = this.roomSize;
+    const margin = 0.2;
+    const next = this.eye.position.clone().add(move);
+    next.x = THREE.MathUtils.clamp(next.x, -L / 2 + margin, L / 2 - margin);
+    next.z = THREE.MathUtils.clamp(next.z, -W / 2 + margin, W / 2 - margin);
+    const delta = next.sub(this.eye.position);
+    this.eye.position.add(delta);
+    this.orbitEye.target.add(delta);
+    this.orbitEye.update();
+    this.orbitEye.dispatchEvent({ type: 'change' });
+  }
+
+  _onKey(event, down) {
+    if (event.target.closest?.('input, textarea, select')) return;
+    if (event.ctrlKey || event.metaKey || event.altKey) return;
+    const map = {
+      KeyW: 'forward',
+      ArrowUp: 'forward',
+      KeyS: 'back',
+      ArrowDown: 'back',
+      KeyA: 'left',
+      ArrowLeft: 'left',
+      KeyD: 'right',
+      ArrowRight: 'right',
+    };
+    const action = map[event.code]; // event.code : position physique (Z/Q en AZERTY = W/A en QWERTY)
+    if (!action) return;
+    if (down) {
+      if (this.mode !== 'eye') return;
+      event.preventDefault();
+      this.keys.add(action);
+    } else {
+      this.keys.delete(action);
+    }
   }
 
   /** Place la caméra 3D en vue plongeante depuis l'angle sud-est. */
@@ -168,6 +277,7 @@ export class InteractionController {
     this._pointer = new THREE.Vector2();
     this._floor = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0); // plan du sol y = 0
     this._hit = new THREE.Vector3();
+    this.enabled = true; // désactivé pendant le rendu photo
     this._drag = null; // déplacement en cours
     this._down = null; // clic dans le vide (pour désélectionner)
 
@@ -239,7 +349,7 @@ export class InteractionController {
   /* ------------------------------ Événements ----------------------------- */
 
   _onPointerDown(event) {
-    if (event.target !== this.domElement || event.button !== 0) return;
+    if (!this.enabled || event.target !== this.domElement || event.button !== 0) return;
     const item = this._pickFurniture(event);
 
     if (!item) {
@@ -274,7 +384,7 @@ export class InteractionController {
       return;
     }
     // Survol à la souris : curseur « main » au-dessus d'un meuble
-    if (event.pointerType === 'mouse' && event.buttons === 0) {
+    if (this.enabled && event.pointerType === 'mouse' && event.buttons === 0) {
       this.domElement.style.cursor = this._pickFurniture(event) ? 'pointer' : '';
     }
   }
@@ -300,7 +410,7 @@ export class InteractionController {
   _onKeyDown(event) {
     // Pas de raccourci pendant la saisie dans un champ
     if (event.target.closest?.('input, textarea, select, [contenteditable="true"]')) return;
-    if (event.ctrlKey || event.metaKey || event.altKey) return;
+    if (event.ctrlKey || event.metaKey || event.altKey || !this.enabled) return;
 
     switch (event.key) {
       case 'r':

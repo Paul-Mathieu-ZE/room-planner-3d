@@ -4,13 +4,14 @@
  * Format d'un plan :
  * {
  *   "version": 1,
- *   "room": { "length": 5, "width": 4, "height": 2.5 },
+ *   "room": { "name": "Chambre", "length": 5, "width": 4, "height": 2.5 },
  *   "openings": [{ "type": "door", "wall": "sud", "offset": 1.2, "width": 0.9, "height": 2.04, "sill": 0 }],
- *   "furniture": [{ "type": "lit", "x": -1.4, "z": -1, "rotation": 0 }]
+ *   "furniture": [{ "type": "lit", "x": -1.4, "z": -1, "rotation": 0 },
+ *                 { "type": "cloison", "x": 0.5, "z": 0, "rotation": 1, "length": 2.4 }]
  * }
  * x / z sont en mètres (centre de la pièce = 0), rotation en quarts de tour (0 à 3).
  */
-import { CATALOG } from './furniture.js';
+import { CATALOG, PARTITION_LIMITS } from './furniture.js';
 import { WALLS, OPENING_TYPES, ROOM_LIMITS } from './room.js';
 
 export const PLAN_VERSION = 1;
@@ -37,6 +38,7 @@ export function validatePlan(raw) {
     throw new Error('Dimensions de la pièce manquantes ou invalides.');
   }
   const room = {
+    name: typeof r.name === 'string' && r.name.trim() ? r.name.trim().slice(0, 40) : 'Pièce',
     length: clamp(r.length, ROOM_LIMITS.length.min, ROOM_LIMITS.length.max),
     width: clamp(r.width, ROOM_LIMITS.width.min, ROOM_LIMITS.width.max),
     height: clamp(r.height, ROOM_LIMITS.height.min, ROOM_LIMITS.height.max),
@@ -66,6 +68,9 @@ export function validatePlan(raw) {
       x: f.x,
       z: f.z,
       rotation: isNumber(f.rotation) ? ((Math.round(f.rotation) % 4) + 4) % 4 : 0,
+      ...(CATALOG[f.type].resizable && isNumber(f.length)
+        ? { length: clamp(f.length, PARTITION_LIMITS.min, PARTITION_LIMITS.max) }
+        : {}),
     }));
 
   return { version: PLAN_VERSION, room, openings, furniture };

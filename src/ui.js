@@ -38,7 +38,14 @@ export class UI {
       width: $('#room-width'),
       height: $('#room-height'),
       surface: $('#room-surface'),
-      toggleView: $('#btn-toggle-view'),
+      name: $('#room-name'),
+      viewButtons: [...document.querySelectorAll('[data-view]')],
+      photo: $('#btn-photo'),
+      photoStatus: $('#photo-status'),
+      partitionField: $('#partition-field'),
+      partitionLength: $('#partition-length'),
+      exportPlan: $('#btn-export-plan'),
+      exportView: $('#btn-export-view'),
       recenter: $('#btn-recenter'),
       realistic: $('#toggle-realistic'),
       library: $('#furniture-library'),
@@ -69,6 +76,8 @@ export class UI {
   /* ------------------------------- Pièce -------------------------------- */
 
   _bindRoomInputs() {
+    this.el.name.addEventListener('input', () => this.h.onRenameRoom(this.el.name.value));
+
     for (const key of ['length', 'width', 'height']) {
       const input = this.el[key];
       const { min, max } = this.roomLimits[key];
@@ -95,6 +104,10 @@ export class UI {
   }
 
   /** Affiche les dimensions de la pièce dans les champs et la surface. */
+  setRoomName(name) {
+    if (document.activeElement !== this.el.name) this.el.name.value = name;
+  }
+
   setRoomDimensions({ length, width, height }) {
     const values = { length, width, height };
     this.current = values;
@@ -125,32 +138,56 @@ export class UI {
 
   /**
    * Affiche le meuble sélectionné.
-   * @param {{type:string,rotation:number}|null} item
+   * @param {{type:string,rotation:number,size:{w:number,d:number,h:number}}|null} item
    */
   setSelection(item) {
     const hasItem = Boolean(item);
     this.el.rotate.disabled = !hasItem;
     this.el.remove.disabled = !hasItem;
+    const resizable = hasItem && this.catalog[item.type].resizable;
+    this.el.partitionField.hidden = !resizable;
+    if (resizable && document.activeElement !== this.el.partitionLength) {
+      this.el.partitionLength.value = String(item.size.w);
+    }
     if (!hasItem) {
       this.el.selectionInfo.textContent = 'Aucun meuble sélectionné. Cliquez sur un meuble dans la scène.';
       this.el.selectionInfo.classList.remove('selected');
       return;
     }
     const def = this.catalog[item.type];
-    this.el.selectionInfo.textContent = `${def.label} — ${cm(def.size.w, def.size.d)}, h ${Math.round(def.size.h * 100)} cm · ${item.rotation * 90}°`;
+    const { w, d, h } = item.size;
+    this.el.selectionInfo.textContent = `${def.label} — ${cm(w, d)}, h ${Math.round(h * 100)} cm · ${item.rotation * 90}°`;
     this.el.selectionInfo.classList.add('selected');
   }
 
   /* -------------------------------- Vue --------------------------------- */
 
   setViewMode(mode) {
-    const top = mode === 'top';
-    this.el.toggleView.textContent = top ? 'Vue 3D' : 'Vue de dessus';
-    this.el.viewBadge.textContent = top ? 'Plan 2D — vue de dessus' : 'Vue 3D';
-    this.el.compass.hidden = !top;
-    this.el.help.textContent = top
-      ? 'Glisser le fond : déplacer le plan · Molette : zoom · Glisser un meuble : le déplacer'
-      : 'Clic gauche : tourner · Clic droit : déplacer · Molette : zoom · Glisser un meuble : le déplacer';
+    for (const button of this.el.viewButtons)
+      button.setAttribute('aria-pressed', String(button.dataset.view === mode));
+    this.el.viewBadge.textContent = {
+      '3d': 'Vue 3D',
+      top: 'Plan 2D — vue de dessus',
+      eye: 'Visite — hauteur des yeux (1,60 m)',
+    }[mode];
+    this.el.compass.hidden = mode !== 'top';
+    this.el.help.textContent = {
+      '3d': 'Clic gauche : tourner · Clic droit : déplacer · Molette : zoom · Glisser un meuble : le déplacer',
+      top: 'Glisser le fond : déplacer le plan · Molette : zoom · Glisser un meuble : le déplacer',
+      eye: 'Glisser : regarder autour · Z Q S D / flèches / molette : marcher · Glisser un meuble : le déplacer',
+    }[mode];
+  }
+
+  /**
+   * État du rendu photo.
+   * @param {{active:boolean, text?:string}} state
+   */
+  setPhotoState({ active, text = '' }) {
+    this.el.photo.textContent = active ? 'Arrêter le rendu photo' : 'Rendu photo (path tracing)';
+    this.el.photo.classList.toggle('active', active);
+    this.el.photoStatus.hidden = !text;
+    this.el.photoStatus.textContent = text;
+    for (const button of this.el.viewButtons) button.disabled = active && button.dataset.view === 'top';
   }
 
   /** Coche (ou décoche) l'interrupteur du rendu réaliste. */
@@ -233,8 +270,17 @@ export class UI {
   /* ------------------------------ Boutons ------------------------------- */
 
   _bindButtons() {
-    this.el.toggleView.addEventListener('click', () => this.h.onToggleView());
     this.el.recenter.addEventListener('click', () => this.h.onRecenter());
+    for (const button of this.el.viewButtons) {
+      button.addEventListener('click', () => this.h.onSetView(button.dataset.view));
+    }
+    this.el.photo.addEventListener('click', () => this.h.onTogglePhoto());
+    this.el.exportPlan.addEventListener('click', () => this.h.onExportPlan());
+    this.el.exportView.addEventListener('click', () => this.h.onExportView());
+    this.el.partitionLength.addEventListener('change', () => {
+      const value = parseFloat(this.el.partitionLength.value);
+      if (Number.isFinite(value)) this.h.onPartitionLength(value);
+    });
     this.el.realistic.addEventListener('change', () => this.h.onToggleRealistic(this.el.realistic.checked));
     this.el.rotate.addEventListener('click', () => this.h.onRotate());
     this.el.remove.addEventListener('click', () => this.h.onDelete());

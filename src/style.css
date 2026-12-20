@@ -288,6 +288,98 @@ kbd {
   color: var(--muted);
 }
 
+/* Sélecteur de vue (3D / Plan 2D / Visite) */
+.segmented {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  padding: 3px;
+  gap: 3px;
+  background: #f3f4f6;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+}
+
+.segmented button {
+  padding: 6px 0;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--muted);
+  background: transparent;
+  border: none;
+  border-radius: 6px;
+  cursor: pointer;
+}
+
+.segmented button[aria-pressed='true'] {
+  color: var(--text);
+  background: #fff;
+  box-shadow: 0 1px 2px rgba(16, 24, 40, 0.12);
+}
+
+.segmented button:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.field-name {
+  margin-bottom: 8px;
+}
+
+input[type='text'] {
+  width: 100%;
+  padding: 7px 8px;
+  font: inherit;
+  color: var(--text);
+  background: #fff;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+}
+
+input[type='text']:focus {
+  outline: none;
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px var(--accent-soft);
+}
+
+.field-inline {
+  display: block;
+  margin: 8px 0;
+}
+
+.btn-row.spaced {
+  margin-top: 8px;
+}
+
+.btn.active {
+  background: var(--danger);
+  border-color: var(--danger);
+}
+
+/* Canvas WebGPU du rendu photo, superposé à la scène (les clics passent au travers) */
+.viewport > canvas.photo-layer {
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  z-index: 1;
+}
+
+/* Nom et surface de la pièce en vue de dessus */
+.room-label {
+  padding: 4px 10px;
+  font-size: 12px;
+  color: var(--muted);
+  text-align: center;
+  background: rgba(255, 255, 255, 0.85);
+  border-radius: 6px;
+}
+
+.room-label strong {
+  display: block;
+  font-size: 14px;
+  color: var(--text);
+}
+
 /* Bibliothèque de meubles */
 .furniture-grid {
   display: grid;
