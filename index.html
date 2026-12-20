@@ -1,0 +1,117 @@
+<!doctype html>
+<html lang="fr">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="description" content="Visualisation et maquettage 3D d'intérieur : dimensionnez une pièce, placez des meubles, ajoutez portes et fenêtres." />
+    <title>Room Planner 3D — Maquettage d'intérieur</title>
+    <link
+      rel="icon"
+      href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%232563eb'/%3E%3Cpath d='M8 22V12l8-5 8 5v10z' fill='none' stroke='white' stroke-width='2.2' stroke-linejoin='round'/%3E%3C/svg%3E"
+    />
+  </head>
+  <body>
+    <div id="app">
+      <!-- Panneau latéral -->
+      <aside class="sidebar">
+        <header class="sidebar-header">
+          <h1>Room Planner 3D</h1>
+          <p class="subtitle">Maquettage d'intérieur</p>
+        </header>
+
+        <!-- Dimensions de la pièce -->
+        <section class="panel">
+          <h2>Pièce</h2>
+          <div class="field-grid">
+            <label class="field">
+              <span>Longueur (m)</span>
+              <input id="room-length" type="number" step="0.1" inputmode="decimal" />
+            </label>
+            <label class="field">
+              <span>Largeur (m)</span>
+              <input id="room-width" type="number" step="0.1" inputmode="decimal" />
+            </label>
+            <label class="field">
+              <span>Hauteur (m)</span>
+              <input id="room-height" type="number" step="0.1" inputmode="decimal" />
+            </label>
+          </div>
+          <p id="room-surface" class="hint"></p>
+        </section>
+
+        <!-- Navigation -->
+        <section class="panel">
+          <h2>Vue</h2>
+          <div class="btn-row">
+            <button id="btn-toggle-view" class="btn btn-primary" type="button">Vue de dessus</button>
+            <button id="btn-recenter" class="btn" type="button">Recentrer</button>
+          </div>
+        </section>
+
+        <!-- Bibliothèque de meubles (remplie par ui.js) -->
+        <section class="panel">
+          <h2>Meubles</h2>
+          <div id="furniture-library" class="furniture-grid"></div>
+        </section>
+
+        <!-- Meuble sélectionné -->
+        <section class="panel">
+          <h2>Sélection</h2>
+          <p id="selection-info" class="hint">Aucun meuble sélectionné. Cliquez sur un meuble dans la scène.</p>
+          <div class="btn-row">
+            <button id="btn-rotate" class="btn" type="button" disabled>Pivoter 90° <kbd>R</kbd></button>
+            <button id="btn-delete" class="btn btn-danger" type="button" disabled>Supprimer <kbd>Suppr</kbd></button>
+          </div>
+        </section>
+
+        <!-- Portes et fenêtres -->
+        <section class="panel">
+          <h2>Portes &amp; fenêtres</h2>
+          <div class="field-grid two">
+            <label class="field">
+              <span>Élément</span>
+              <select id="opening-type"></select>
+            </label>
+            <label class="field">
+              <span>Mur</span>
+              <select id="opening-wall"></select>
+            </label>
+          </div>
+          <button id="btn-add-opening" class="btn btn-block" type="button">Ajouter sur le mur</button>
+          <ul id="opening-list" class="opening-list"></ul>
+        </section>
+
+        <!-- Sauvegarde -->
+        <section class="panel">
+          <h2>Plan</h2>
+          <div class="btn-row">
+            <button id="btn-export" class="btn" type="button">Exporter JSON</button>
+            <button id="btn-import" class="btn" type="button">Importer JSON</button>
+          </div>
+          <button id="btn-reset" class="btn btn-ghost btn-block" type="button">Nouveau plan vide</button>
+          <input id="file-import" type="file" accept="application/json,.json" hidden />
+          <p id="save-status" class="hint">Sauvegarde automatique dans le navigateur</p>
+        </section>
+
+        <footer class="shortcuts">
+          <h2>Raccourcis</h2>
+          <ul>
+            <li><kbd>Clic</kbd> sélectionner · <kbd>Glisser</kbd> déplacer</li>
+            <li><kbd>R</kbd> pivoter · <kbd>Suppr</kbd> supprimer · <kbd>Échap</kbd> désélectionner</li>
+          </ul>
+        </footer>
+      </aside>
+
+      <!-- Zone 3D : le canvas Three.js est inséré ici par main.js -->
+      <main id="viewport" class="viewport">
+        <div id="view-badge" class="view-badge">Vue 3D</div>
+        <div id="compass" class="compass" hidden>N<span>↑</span></div>
+        <div id="help-overlay" class="help-overlay"></div>
+      </main>
+    </div>
+
+    <div id="toast-container" class="toast-container" aria-live="polite"></div>
+
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>
